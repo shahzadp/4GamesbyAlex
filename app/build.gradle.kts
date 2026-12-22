@@ -28,6 +28,10 @@ val hasReleaseSigning = keystoreProperties.getProperty("storeFile") != null &&
 android {
     namespace = "com.example.artgallery"
     compileSdk = 36
+    // The NDK is only used to strip the packaged native libraries. Pin the
+    // installed r29 side-by-side NDK: the default resolution picked an older
+    // install whose llvm-strip is missing on this machine.
+    ndkVersion = "29.0.14206865"
     defaultConfig {
         applicationId = "com.example.artgallery"
         // Android 9 / API 28 is the floor. Raising it from 24 drops Android
@@ -41,6 +45,8 @@ android {
         // Bumped for every release build: an installer treats a package with
         // the same version code as "already installed" and refuses to replace
         // it, so the fix builds would never reach the device.
+        // 46 / 1.41 = coach program, exercises, opening theory and board
+        //              chrome; asset responses are no longer cached.
         // 45 / 1.40 = Starling forked in as the fourth game, with shared
         // storage and in-app updating.
         // 44 / 1.39 = Flappy Bird gets a Customize button bundling ten
@@ -49,8 +55,8 @@ android {
         // Coral Lagoon). Each theme ships sky, bird, pipes and ground as a
         // matched set so they never clash. Flappy Bird renders on tap and
         // adds haptics, '+1' floater, NEW BEST ribbon, and static Classic Day.
-        versionCode = 45
-        versionName = "1.40"
+        versionCode = 46
+        versionName = "1.41"
     }
 
     signingConfigs {

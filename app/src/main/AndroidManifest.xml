@@ -12,6 +12,14 @@
     <!-- WorkService keeps sign-in and downloads alive while the player leaves the game. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- The game-analysis service is a specialUse foreground service on
+         Android 14+ and a dataSync one below it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Keeps the CPU running while the analysis runs with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Lets the analysis ask to be exempt from Doze so a long run is not
+         suspended when the screen turns off. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Starling's game folder in shared storage, so worlds and packs are
          visible in the Files app. Android 11+ grants this from Settings, which
@@ -145,6 +153,18 @@
             android:name="io.github.juanluci.starling.WorkService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- The chess analysis foreground service. specialUse covers the
+             compute-bound run on Android 14+; dataSync is the fallback type
+             on older releases, where specialUse does not exist. -->
+        <service
+            android:name=".CoachService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Long-running chess game analysis" />
+        </service>
 
         <!-- The diagnostic ZIP, shared through a content URI only. -->
         <provider

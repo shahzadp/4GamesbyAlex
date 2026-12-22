@@ -37,11 +37,15 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import android.widget.Toast
 import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.WindowManager
 import android.webkit.RenderProcessGoneDetail
 import androidx.annotation.RequiresApi
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -82,6 +86,9 @@ class GameWebViewActivity : ComponentActivity() {
     private var textToSpeech: TextToSpeech? = null
     private var ttsInitializing = false
     private var pendingSpeech: String? = null
+    // The battery-optimisation prompt is shown at most once per activity, so
+    // repeated analysis runs do not nag.
+    private var batteryPromptShown = false
     private val petSpeechLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spokenText = if (result.resultCode == Activity.RESULT_OK) {
             result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
@@ -90,6 +97,10 @@ class GameWebViewActivity : ComponentActivity() {
         }
         deliverPetSpeechResult(spokenText)
     }
+    // Android 13+ needs the runtime permission before the analysis service's
+    // ongoing notification can appear. The service still runs without it.
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val petMicPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) launchPetSpeechRecognition() else deliverPetSpeechResult("")
     }
@@ -237,6 +248,152 @@ class GameWebViewActivity : ComponentActivity() {
             }.getOrDefault(false)
         }
 
+        /* --- Game analysis foreground service -------------------------
+         *
+         * The analysis is a WebView job that can run for hours. These three
+         * calls keep the process alive, keep the screen on while the page is
+         * visible, and mirror the progress into an ongoing notification.
+         * Failing to start the service is not fatal: the analysis keeps
+         * running in the page, it just loses its background protection.
+         */
+
+        @JavascriptInterface
+        fun coachForegroundStart(text: String) {
+            CoachService.activityRef = WeakReference(this@GameWebViewActivity)
+            CoachService.noteHeartbeat()
+            runCatching {
+                val intent = Intent(this@GameWebViewActivity, CoachService::class.java)
+                    .setAction(CoachService.ACTION_START)
+                    .putExtra(CoachService.EXTRA_TEXT, text.take(300))
+                ContextCompat.startForegroundService(this@GameWebViewActivity, intent)
+            }
+            runOnUiThread {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                maybeAskNotificationPermission()
+                maybeRequestBatteryExemption()
+            }
+        }
+
+        /**
+         * Called by the page every few seconds while an analysis runs. If the
+         * heartbeats stop, CoachService reloads the WebView.
+         */
+        @JavascriptInterface
+        fun coachHeartbeat() {
+            CoachService.noteHeartbeat()
+        }
+
+        /**
+         * True once after CoachService reloaded the page because the WebView
+         * froze. The page then resumes its saved analysis by itself.
+         */
+        @JavascriptInterface
+        fun coachConsumeResume(): Boolean {
+            val prefs = getSharedPreferences(CoachService.PREFS, MODE_PRIVATE)
+            val pending = prefs.getBoolean(CoachService.KEY_RESUME_PENDING, false)
+            if (pending) prefs.edit().putBoolean(CoachService.KEY_RESUME_PENDING, false).apply()
+            return pending
+        }
+
+        /* --- Native analysis engine -----------------------------------
+         *
+         * The page hands the whole batch of positions to the foreground
+         * service, which searches them with the native Stockfish process.
+         * Results go to disk as they finish, so the page can be frozen, or
+         * even restarted, and still collect everything afterwards.
+         */
+
+        @JavascriptInterface
+        fun coachEngineStart(json: String): Boolean {
+            if (json.isEmpty() || json.length > MAX_ENGINE_JOB_CHARS) return false
+            val dir = File(filesDir, CoachService.DIR).apply { mkdirs() }
+            val jobFile = File(dir, CoachService.JOB_FILE)
+            if (!runCatching { jobFile.writeText(json) }.isSuccess) return false
+            val intent = Intent(this@GameWebViewActivity, CoachService::class.java)
+                .setAction(CoachService.ACTION_ENGINE_START)
+                .putExtra(CoachService.EXTRA_JOB_FILE, jobFile.absolutePath)
+            return runCatching {
+                ContextCompat.startForegroundService(this@GameWebViewActivity, intent)
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun coachEngineStop(): Boolean {
+            val intent = Intent(this@GameWebViewActivity, CoachService::class.java)
+                .setAction(CoachService.ACTION_ENGINE_STOP)
+            return runCatching {
+                startService(intent)
+                true
+            }.getOrDefault(false)
+        }
+
+        @JavascriptInterface
+        fun coachEngineStatus(): String {
+            val file = File(File(filesDir, CoachService.DIR), CoachService.STATUS_FILE)
+            return runCatching { file.readText() }.getOrDefault("{}")
+        }
+
+        @JavascriptInterface
+        fun coachEngineResults(offset: Int): String {
+            val file = File(File(filesDir, CoachService.DIR), CoachService.RESULTS_FILE)
+            if (!file.exists()) return "{\"next\":0,\"items\":[]}"
+            val items = JSONArray()
+            var lineNumber = 0
+            // Stream instead of readLines(): a thousand games is tens of
+            // thousands of long lines, and this is polled while a job runs.
+            runCatching {
+                file.bufferedReader().use { reader ->
+                    var line = reader.readLine()
+                    while (line != null && items.length() < MAX_RESULTS_PER_CALL) {
+                        if (lineNumber >= offset && line.isNotBlank()) {
+                            items.put(JSONObject(line))
+                        }
+                        lineNumber++
+                        line = reader.readLine()
+                    }
+                }
+            }
+            return JSONObject().put("next", lineNumber).put("items", items).toString()
+        }
+
+        @JavascriptInterface
+        fun coachForegroundUpdate(text: String) {
+            runCatching {
+                startService(
+                    Intent(this@GameWebViewActivity, CoachService::class.java)
+                        .setAction(CoachService.ACTION_UPDATE)
+                        .putExtra(CoachService.EXTRA_TEXT, text.take(300))
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun coachForegroundStop() {
+            runCatching {
+                startService(
+                    Intent(this@GameWebViewActivity, CoachService::class.java)
+                        .setAction(CoachService.ACTION_STOP)
+                )
+            }
+            runOnUiThread {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+
+        /** Whether Android already lets the app run outside Doze. */
+        @JavascriptInterface
+        fun coachBatteryExempt(): Boolean {
+            val power = getSystemService(POWER_SERVICE) as PowerManager
+            return runCatching { power.isIgnoringBatteryOptimizations(packageName) }.getOrDefault(false)
+        }
+
+        /** The panel's "Allow" button: open the exemption dialog again. */
+        @JavascriptInterface
+        fun coachRequestBatteryExemption() {
+            runOnUiThread { requestBatteryExemption() }
+        }
+
         @JavascriptInterface
         fun askPet(requestId: String, model: String, messagesJson: String) {
             val apiKey = loadEncryptedPetApiKey()
@@ -334,6 +491,14 @@ class GameWebViewActivity : ComponentActivity() {
             // Attach the native fullscreen bridge
             addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
+            // The WebView renderer is a separate process, and by default it is
+            // only "important" while the WebView is visible. When the app goes
+            // to the background the system is then free to freeze it, which
+            // stalls an analysis that is supposed to run for hours. A coach run
+            // is exactly the case where the renderer has to stay active even
+            // when nothing is on screen, so the high priority is not waived.
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+
             // Serve the assets over a real https origin rather than file://.
             //
             // This is not cosmetic. A file:// page has an opaque "null" origin,
@@ -380,14 +545,19 @@ class GameWebViewActivity : ComponentActivity() {
                                 "font/woff2",
                                 null,
                                 assets.open(assetPath)
-                            )
+                            ).withNoStore()
                         } catch (e: java.io.IOException) {
                             // Fall through to the generic handling below.
                         }
                     }
 
                     val response = assetLoader.shouldInterceptRequest(request.url)
-                    if (response != null) return response
+                    if (response != null) {
+                        // The WebView's HTTP cache must not keep an old copy of
+                        // a page or script after an app update: the URL is
+                        // stable but the content changes.
+                        return response.withNoStore()
+                    }
 
                     // A miss means the URL and the registered path handler
                     // disagree, or the asset is genuinely absent. Serving the
@@ -410,7 +580,7 @@ class GameWebViewActivity : ComponentActivity() {
                                 relative.endsWith(".woff") -> "font/woff"
                                 else -> "application/octet-stream"
                             }
-                            return WebResourceResponse(mime, "utf-8", stream)
+                            return WebResourceResponse(mime, "utf-8", stream).withNoStore()
                         } catch (e: java.io.IOException) {
                             // Fall through to the error page below.
                         }
@@ -473,7 +643,7 @@ class GameWebViewActivity : ComponentActivity() {
             }
             webChromeClient = WebChromeClient()
 
-            loadUrl("$ASSET_ORIGIN${ASSET_PATH}index.html#$gameId")
+            loadUrl("$ASSET_ORIGIN${ASSET_PATH}index.html?v=${lichessAppVersionName()}#$gameId")
         }
 
         setContentView(webView)
@@ -509,6 +679,36 @@ class GameWebViewActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.data?.let { handleLichessCallback(it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CoachService.activityVisible = true
+    }
+
+    override fun onPause() {
+        CoachService.activityVisible = false
+        super.onPause()
+    }
+
+    /**
+     * Reloads the page for the stall recovery in CoachService. Runs on the UI
+     * thread; the page reads the resume flag on load and continues its saved
+     * analysis by itself.
+     */
+    internal fun reloadForCoach() {
+        if (::webView.isInitialized) webView.reload()
+    }
+
+    /**
+     * Adds `Cache-Control: no-store` to an asset response, so an app update is
+     * never hidden behind the WebView's HTTP cache.
+     */
+    private fun WebResourceResponse.withNoStore(): WebResourceResponse {
+        val headers = HashMap(responseHeaders ?: emptyMap())
+        headers["Cache-Control"] = "no-store"
+        responseHeaders = headers
+        return this
     }
 
     /**
@@ -621,6 +821,45 @@ class GameWebViewActivity : ComponentActivity() {
         runOnUiThread {
             if (!::webView.isInitialized || isDestroyed) return@runOnUiThread
             webView.evaluateJavascript("window.onPetSpeechResult(${JSONObject.quote(text)});", null)
+        }
+    }
+
+    private fun maybeAskNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /**
+     * Asks for exemption from Doze the first time an analysis runs.
+     *
+     * A partial wake lock alone is not enough: in Doze the system ignores wake
+     * locks, so a long run with the screen off can be suspended anyway. The
+     * exemption puts the app on the system's power whitelist. It is a standard
+     * system dialog, shown once per activity instance; if it cannot be shown,
+     * the app-wide battery optimisation list is opened instead.
+     */
+    private fun maybeRequestBatteryExemption() {
+        if (batteryPromptShown) return
+        val power = getSystemService(POWER_SERVICE) as PowerManager
+        if (runCatching { power.isIgnoringBatteryOptimizations(packageName) }.getOrDefault(false)) return
+        requestBatteryExemption()
+    }
+
+    /** Opens the system's Doze exemption dialog, with the settings list as a fallback. */
+    private fun requestBatteryExemption() {
+        batteryPromptShown = true
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: ActivityNotFoundException) {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         }
     }
 
@@ -934,6 +1173,11 @@ class GameWebViewActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // The page is going away, so nothing is left to analyse. Stopping the
+        // service here also releases its wake lock if the page never got the
+        // chance to send its own stop.
+        runCatching { stopService(Intent(this, CoachService::class.java)) }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         petApiExecutor.shutdownNow()
         lichessApiExecutor.shutdownNow()
         textToSpeech?.stop()
@@ -1001,6 +1245,14 @@ class GameWebViewActivity : ComponentActivity() {
         // JavaScript cannot be turned into an unbounded write or clipboard
         // allocation.
         const val MAX_PGN_CHARS = 1_000_000
+
+        // A batch of positions for the native analysis engine. A hundred
+        // games are well under a megabyte of JSON; this is the outer bound.
+        const val MAX_ENGINE_JOB_CHARS = 8_000_000
+
+        // Result lines returned per bridge call while a job runs, so one call
+        // can never build a multi-megabyte string.
+        const val MAX_RESULTS_PER_CALL = 2000
 
         // The web build decides it is on its own launcher when the hash is
         // `#main`. Intercept that and hand control back to Compose.

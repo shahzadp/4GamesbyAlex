@@ -278,6 +278,11 @@
           <h2 class="bar-title">Chess</h2>
         </div>
         <span class="top-bar-spacer" aria-hidden="true"></span>
+        <!-- The coach entry point: an icon so the bar keeps its space. A long
+             press shows its name. -->
+        <button id="coach-open" class="coach-open-icon" type="button"
+                aria-label="Analyze my games">📊</button>
+        <span id="coach-open-tip" class="coach-open-tip" role="tooltip" hidden>Analyze my games</span>
       </header>
 
       <!-- Game Stage -->
@@ -309,6 +314,82 @@
         <!-- 8x8 Board -->
         <div class="board-frame">
           <div id="chessboard" class="chessboard-grid"></div>
+          <!-- The verdict of the move being reviewed, popped over the board. -->
+          <div id="coach-review-term" class="coach-review-term" hidden></div>
+          <!-- Arrow to the move Stockfish preferred, drawn over the board. -->
+          <svg id="coach-arrow" class="coach-arrow" viewBox="0 0 8 8" preserveAspectRatio="none"
+               aria-hidden="true" hidden>
+            <g id="coach-arrow-shape" class="coach-arrow-shape">
+              <line id="coach-arrow-shaft" x1="0" y1="0" x2="0" y2="0"></line>
+              <polygon id="coach-arrow-head" points=""></polygon>
+            </g>
+          </svg>
+          <!-- Arrow to the move that was actually played, in red. -->
+          <svg id="coach-arrow-alt" class="coach-arrow coach-arrow-red" viewBox="0 0 8 8"
+               preserveAspectRatio="none" aria-hidden="true" hidden>
+            <g class="coach-arrow-shape">
+              <line id="coach-arrow-alt-shaft" x1="0" y1="0" x2="0" y2="0"></line>
+              <polygon id="coach-arrow-alt-head" points=""></polygon>
+            </g>
+          </svg>
+          <!-- Evaluation bar, White at the bottom. -->
+        <div class="eval-bar" id="eval-bar" aria-hidden="true">
+          <div class="eval-fill" id="eval-fill"></div>
+        </div>
+        </div>
+
+        <!-- Permanent move navigation, under the board. -->
+        <div class="board-action-bar" role="group" aria-label="Move navigation">
+          <button id="board-nav-start" class="board-nav-btn" type="button" aria-label="First move">⏮</button>
+          <button id="board-nav-prev" class="board-nav-btn" type="button" aria-label="Previous move">◀</button>
+          <span id="board-nav-label" class="board-nav-label">0 / 0</span>
+          <button id="board-nav-next" class="board-nav-btn" type="button" aria-label="Next move">▶</button>
+          <button id="board-nav-end" class="board-nav-btn" type="button" aria-label="Last move">⏭</button>
+          <span id="eval-text" class="eval-text">–</span>
+        </div>
+
+        <!-- Review of an imported game. Navigation lives in the bar above. -->
+        <div id="coach-review" class="coach-review" hidden>
+          <div class="coach-review-head">
+            <span id="coach-review-title" class="coach-review-title"></span>
+            <button id="coach-review-train" class="coach-saved-btn" type="button"
+                    aria-label="Train this position">🎯</button>
+            <button id="coach-review-back" class="coach-saved-btn" type="button"
+                    aria-label="Back to the analysis page">📊</button>
+            <button id="coach-review-close" class="coach-saved-btn" type="button"
+                    aria-label="Close the game review">✕</button>
+          </div>
+          <p id="coach-review-note" class="coach-review-note"></p>
+        </div>
+
+        <!-- Opening practice: a book line is replayed on the board and you
+             play your side of it. Wrong moves are refused and named. -->
+        <div id="coach-drill" class="coach-drill" hidden>
+          <div class="coach-drill-head">
+            <span id="coach-drill-title" class="coach-drill-title"></span>
+            <span id="coach-drill-progress" class="coach-drill-progress"></span>
+            <button id="coach-drill-exit" class="coach-saved-btn" type="button"
+                    aria-label="Leave the opening practice">✕</button>
+          </div>
+          <p id="coach-drill-note" class="coach-drill-note"></p>
+        </div>
+
+        <!-- Exercise from your own games: find the better move on the board. -->
+        <div id="coach-exercise" class="coach-drill coach-exercise" hidden>
+          <div class="coach-drill-head">
+            <span id="coach-exercise-title" class="coach-drill-title"></span>
+            <span id="coach-exercise-count" class="coach-drill-progress"></span>
+            <button id="coach-exercise-exit" class="coach-saved-btn" type="button"
+                    aria-label="Leave the exercise">✕</button>
+          </div>
+          <p id="coach-exercise-note" class="coach-drill-note"></p>
+          <div class="coach-exercise-actions">
+            <button id="coach-exercise-hint" class="coach-btn coach-btn-small" type="button">Hint</button>
+            <button id="coach-exercise-ai" class="coach-btn coach-btn-small" type="button" hidden>Explain</button>
+            <button id="coach-exercise-next" class="coach-btn coach-btn-small coach-btn-primary"
+                    type="button" hidden>Next</button>
+          </div>
+          <p id="coach-exercise-ai-text" class="coach-ai-reply" hidden></p>
         </div>
 
         <!-- Captured pieces from both sides, one slim strip under the board.
@@ -409,7 +490,10 @@
               <div class="lichess-setup-row">
                 <div class="lichess-presets" role="radiogroup" aria-label="Rapid time control">
                 <button class="lichess-preset active" data-time="10" data-inc="0" role="radio" aria-checked="true" type="button">10 + 0</button>
+                <button class="lichess-preset" data-time="10" data-inc="5" role="radio" aria-checked="false" type="button">10 + 5</button>
+                <button class="lichess-preset" data-time="15" data-inc="0" role="radio" aria-checked="false" type="button">15 + 0</button>
                 <button class="lichess-preset" data-time="15" data-inc="10" role="radio" aria-checked="false" type="button">15 + 10</button>
+                <button class="lichess-preset" data-time="20" data-inc="0" role="radio" aria-checked="false" type="button">20 + 0</button>
                 <button class="lichess-preset" data-time="25" data-inc="10" role="radio" aria-checked="false" type="button">25 + 10</button>
               </div>
                 <label class="lichess-rated-row">
@@ -577,7 +661,7 @@
           </details>
 
           <button id="btn-duel-start" class="duel-btn duel-btn-primary duel-start-btn" type="button">
-            <span class="btn-icon">&#x25B6;</span> <span class="btn-label">Start</span>
+            <span class="btn-icon duel-play-icon" aria-hidden="true"></span> <span class="btn-label">Start</span>
           </button>
 
           <div class="duel-engine-info compact">
@@ -623,6 +707,148 @@
           <button id="btn-decline-draw-online" class="mobile-btn btn-decline-draw" type="button" hidden>
             <span class="btn-icon">✕</span> <span class="btn-label">Decline</span>
           </button>
+        </div>
+      </div>
+
+      <!-- Analyze my games: a page of its own over the chess screen. The
+           entry button in the stage opens it; the review strip under the board
+           takes over when a game is picked. -->
+      <div id="chess-coach-panel" class="chess-coach-page" role="dialog" aria-modal="true"
+           aria-labelledby="coach-page-title">
+        <div class="coach-page-card">
+          <div class="coach-page-head">
+            <div class="coach-page-heading">
+              <span class="coach-page-eyebrow">Stockfish 19</span>
+              <h3 id="coach-page-title" class="coach-page-title">Analyze my games</h3>
+            </div>
+            <button id="coach-close" class="coach-page-close" type="button" aria-label="Close">✕</button>
+          </div>
+
+          <div class="coach-tabs" role="tablist" aria-label="Coach sections">
+            <button class="coach-tab active" data-coach-tab="coach" role="tab"
+                    aria-selected="true" type="button">Coach</button>
+            <button class="coach-tab" data-coach-tab="games" role="tab"
+                    aria-selected="false" type="button">Games</button>
+            <button class="coach-tab" data-coach-tab="pieces" role="tab"
+                    aria-selected="false" type="button">Pieces</button>
+            <button class="coach-tab" data-coach-tab="settings" role="tab"
+                    aria-selected="false" type="button">Settings</button>
+          </div>
+
+          <div class="coach-page-body">
+            <section class="coach-tab-panel active" data-coach-panel="coach">
+              <section class="coach-block">
+                <h4 class="coach-block-title">Your profile</h4>
+                <div id="coach-profile" class="coach-profile">
+                  <p class="coach-help">Open or analyze some games and your profile appears here.</p>
+                </div>
+              </section>
+            </section>
+
+            <section class="coach-tab-panel" data-coach-panel="games">
+            <!-- Account -->
+            <section class="coach-block">
+              <h4 class="coach-block-title">Your account</h4>
+              <div class="coach-source-row">
+                <div class="coach-source" role="tablist" aria-label="Game source">
+                  <button id="coach-source-lichess" class="coach-source-opt active" data-coach-source="lichess"
+                          role="tab" aria-selected="true" type="button">Lichess</button>
+                  <button id="coach-source-chesscom" class="coach-source-opt" data-coach-source="chesscom"
+                          role="tab" aria-selected="false" type="button">Chess.com</button>
+                </div>
+                <input id="coach-username" class="coach-input" type="text" placeholder="Lichess username"
+                       autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Username">
+              </div>
+              <div class="coach-import-row">
+                <label class="coach-count-label">Latest
+                  <select id="coach-count" class="coach-input coach-count-select">
+                    <option value="10">10 games</option>
+                    <option value="20" selected>20 games</option>
+                    <option value="50">50 games</option>
+                    <option value="100">100 games</option>
+                  </select>
+                </label>
+                <button id="coach-start" class="coach-btn coach-btn-primary" type="button">Import &amp; analyze</button>
+                <button id="coach-update" class="coach-btn" type="button">Check for new games</button>
+              </div>
+            </section>
+
+            <!-- Progress: only while an import runs -->
+            <section id="coach-progress-block" class="coach-block" hidden>
+              <div class="coach-block-head">
+                <h4 class="coach-block-title">Progress</h4>
+                <button id="coach-stop" class="coach-btn coach-btn-small" type="button" disabled>Stop</button>
+              </div>
+              <p id="coach-status" class="coach-status" role="status" aria-live="polite">
+                Nothing is running yet. Pick an account above and import your games.
+              </p>
+              <div class="coach-progress"><div id="coach-bar" class="coach-bar"></div></div>
+              <p class="coach-help">
+                First every position gets a quick check. Moves that look doubtful get a
+                second, deeper look, so most positions are searched only once.
+              </p>
+            </section>
+
+            <!-- Results -->
+            <section class="coach-block">
+              <h4 class="coach-block-title">Results</h4>
+              <div id="coach-summary" class="coach-results"></div>
+            </section>
+
+            <!-- Saved games -->
+            <section class="coach-block">
+              <div class="coach-block-head">
+                <h4 class="coach-block-title">Saved games</h4>
+                <button id="coach-saved-refresh" class="coach-saved-btn" type="button"
+                        aria-label="Refresh saved games">↻</button>
+              </div>
+              <div id="coach-saved" class="coach-saved">No saved games yet. An import is saved automatically.</div>
+            </section>
+            </section>
+
+            <section class="coach-tab-panel" data-coach-panel="pieces">
+              <section class="coach-block">
+                <h4 class="coach-block-title">Your pieces</h4>
+                <div id="coach-pieces-grid" class="pieces-grid"></div>
+                <div id="pieces-card" class="pieces-card">
+                  <div class="pieces-card-head">
+                    <span id="pieces-name" class="pieces-name">Tap a piece</span>
+                    <span id="pieces-mood" class="pieces-mood"></span>
+                  </div>
+                  <p id="pieces-quote" class="pieces-quote">They have opinions about your play.</p>
+                  <p id="pieces-stat" class="pieces-stat"></p>
+                </div>
+              </section>
+            </section>
+
+            <section class="coach-tab-panel" data-coach-panel="settings">
+              <details class="coach-advanced" open>
+                <summary>Engine settings</summary>
+              <div class="coach-fields">
+                <label class="coach-field">Engines at once
+                  <input id="coach-workers" class="coach-input" type="number" min="1" max="6" step="1"
+                         value="4" inputmode="numeric">
+                </label>
+                <label class="coach-field">Quick check depth
+                  <input id="coach-depth1" class="coach-input" type="number" min="6" max="18" step="1"
+                         value="12" inputmode="numeric">
+                </label>
+                <label class="coach-field">Second look depth
+                  <input id="coach-depth2" class="coach-input" type="number" min="6" max="20" step="1"
+                         value="16" inputmode="numeric">
+                </label>
+              </div>
+              <p class="coach-help">
+                More engines at once is faster but uses more battery and heats the phone.
+                Depth is how hard Stockfish thinks: higher is more accurate and slower.
+              </p>
+              <div class="coach-power-row">
+                <span id="coach-power-status" class="coach-power-status">Background protection</span>
+                <button id="coach-power-btn" class="coach-saved-btn" type="button">Allow</button>
+              </div>
+              </details>
+            </section>
+          </div>
         </div>
       </div>
 
@@ -802,8 +1028,10 @@
 
   <script defer src="chess-core.js"></script>
   <script defer src="chess-openings.js"></script>
+  <script defer src="chess-theory.js"></script>
   <script defer src="chess-engine.js"></script>
   <script defer src="chess-quiz.js"></script>
+  <script defer src="chess-coach.js"></script>
   <script defer src="chess-pieces.js"></script>
   <!--
     pet3d/pet3d.js (~550 KB of three.js) is deliberately NOT loaded here.

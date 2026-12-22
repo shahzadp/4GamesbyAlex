@@ -101,6 +101,7 @@ const CHESS_OPENINGS = [
   { eco: 'E15', name: 'Catalan Opening: Fianchetto Line', moves: ['d4', 'Nf6', 'c4', 'e6', 'g3', 'd5', 'Bg2', 'a6'], alias: ['catalan', 'fianchetto'] },
   { eco: 'A07', name: 'King\'s Indian Attack', moves: ['d4', 'Nf6', 'Nf3', 'g6', 'g3', 'Bg7', 'Bg2', 'd6', 'O-O'], alias: ['kings indian attack', 'kia'] },
   { eco: 'A04', name: 'King\'s Fianchetto Opening', moves: ['Nf3', 'g6', 'g3', 'Bg7', 'Bg2', 'd6', 'O-O'], alias: ['kings fianchetto', 'fianchetto', 'reti'] },
+  { eco: 'A04', name: 'Zukertort Opening', moves: ['Nf3'], alias: ['zukertort', 'zukertot', 'reti'] },
   { eco: 'A02', name: 'Bird\'s Opening', moves: ['f4'], alias: ['birds', 'bird'] },
   { eco: 'A05', name: 'Réti Opening', moves: ['Nf3', 'Nf6'], alias: ['reti'] },
   { eco: 'A09', name: 'Réti Opening: Advance Variation', moves: ['Nf3', 'd5', 'c4'], alias: ['reti'] },

@@ -54,6 +54,10 @@ class ChessEngineClient {
     this.ready = false;
     this.busy = false;
     this.loadFailed = false;
+    // How long a worker gets to boot before the load is declared failed.
+    // Analysis can load several engines at once on a slow phone, so it raises
+    // this; a game keeps the shorter default.
+    this.loadTimeout = Number(opts.loadTimeout) > 0 ? Number(opts.loadTimeout) : 20000;
     this.listeners = [];
     this.pending = null;
     this.loadPromise = null;
@@ -65,6 +69,13 @@ class ChessEngineClient {
     this.engineName = 'Stockfish 19';
     this.searchDepth = null;
     this.lastScore = null;
+    this.lastScoreType = null;
+    // The principal variation of the latest info line, as UCI moves.
+    this.lastPv = null;
+    // How many lines the engine is asked for, and the last line set by
+    // multipv index. Index 1 mirrors lastScore/lastPv.
+    this.multiPv = 1;
+    this.lastLines = new Map();
 
     // Paths relative to index.html, which is where the WebView loads from.
     this.SCRIPT_PATH = 'engine/stockfish-19-lite-single.js';
@@ -103,7 +114,7 @@ class ChessEngineClient {
         this._loadReject = null;
         this.loadFailed = true;
         reject(new Error('Engine load timed out'));
-      }, 20000);
+      }, this.loadTimeout);
       this._loadTimer = timer;
       this._loadReject = reject;
 
@@ -126,7 +137,24 @@ class ChessEngineClient {
 
       this.worker.onerror = (e) => {
         this.loadFailed = true;
-        finish(false, new Error('Engine worker error: ' + (e.message || 'unknown')));
+        const message = 'Engine worker error: ' + (e.message || 'unknown');
+        if (!settled) {
+          finish(false, new Error(message));
+          return;
+        }
+        // The worker died after loading. Nothing will deliver the bestmove
+        // for the search in flight, so settle it here instead of leaving the
+        // caller waiting for the timeout (or forever).
+        const pending = this.pending;
+        this.pending = null;
+        this.busy = false;
+        if (this.searchTimer) {
+          clearTimeout(this.searchTimer);
+          this.searchTimer = null;
+        }
+        if (pending && typeof pending.reject === 'function') {
+          pending.reject(new Error(message));
+        }
       };
 
       this.worker.onmessage = (e) => this.handleMessage(e.data, finish);
@@ -182,12 +210,33 @@ class ChessEngineClient {
       // hard the bot is thinking. Only emit when a search is genuinely in
       // flight, otherwise the engine's startup chatter produces spurious
       // depth and score readings.
+      //
+      // Aspiration-window lines carry "lowerbound"/"upperbound" and are not
+      // the search's real score yet, so they are ignored. The score type is
+      // kept as well as the number: a mate score of 3 is not 3 centipawns,
+      // and the analysis code has to tell the two apart.
       const dm = line.match(/\bdepth (\d+)/);
-      const sm = line.match(/\bscore (?:cp|mate) (-?\d+)/);
+      const sm = /lowerbound|upperbound/.test(line) ? null : line.match(/\bscore (cp|mate) (-?\d+)/);
+      const pm = line.match(/\bpv (.+)$/);
+      const mm = line.match(/\bmultipv (\d+)/);
       if (dm) this.searchDepth = parseInt(dm[1], 10);
-      if (sm) this.lastScore = parseInt(sm[1], 10);
+      if (sm) {
+        this.lastScoreType = sm[1];
+        this.lastScore = parseInt(sm[2], 10);
+      }
+      if (pm) this.lastPv = pm[1].trim().split(/\s+/);
+      const slot = mm ? parseInt(mm[1], 10) : 1;
+      if (sm || pm) {
+        const entry = this.lastLines.get(slot) || {};
+        if (sm) {
+          entry.score = parseInt(sm[2], 10);
+          entry.mate = sm[1] === 'mate';
+        }
+        if (pm) entry.pv = this.lastPv;
+        this.lastLines.set(slot, entry);
+      }
       if (dm || sm) {
-        this.emit({ type: 'info', depth: this.searchDepth, score: this.lastScore });
+        this.emit({ type: 'info', depth: this.searchDepth, score: this.lastScore, scoreType: this.lastScoreType });
       }
       return;
     }
@@ -210,7 +259,21 @@ class ChessEngineClient {
       if (pending && typeof pending.resolve === 'function') {
         pending.resolve({
           uci,
-          ponder: parts[2] && parts[2] !== '(none)' ? parts[2] : null
+          ponder: parts[2] && parts[2] !== '(none)' ? parts[2] : null,
+          // The final reading of the search, for callers that analyse
+          // positions rather than just play a move.
+          score: this.lastScore,
+          scoreType: this.lastScoreType,
+          depth: this.searchDepth,
+          pv: this.lastPv,
+          lines: [...this.lastLines.entries()]
+            .sort((a, b) => a[0] - b[0])
+            .map(([index, line]) => ({
+              index,
+              score: typeof line.score === 'number' ? line.score : 0,
+              mate: !!line.mate,
+              pv: line.pv || []
+            }))
         });
       }
     }
@@ -229,6 +292,9 @@ class ChessEngineClient {
   //                           table across moves of the same game. Defaults
   //                           to true so the existing 1x bot behaves exactly
   //                           as it did (it re-sends ucinewgame every move).
+  //                timeout  - milliseconds before a search is declared hung.
+  //                           Defaults to the 20s floor (plus the movetime
+  //                           margin when one is given).
   //
   // Searches are serialised through a queue rather than rejected when one is
   // already running. The UI already guards against overlapping calls, but an
@@ -245,6 +311,9 @@ class ChessEngineClient {
       this.busy = true;
       this.searchDepth = null;
       this.lastScore = null;
+      this.lastScoreType = null;
+      this.lastPv = null;
+      this.lastLines.clear();
 
       const depthLimit = Number(depth) > 0 ? ' depth ' + Math.round(depth) : '';
       const timeLimit = movetime > 0 ? ' movetime ' + Math.round(movetime) : '';
@@ -262,8 +331,9 @@ class ChessEngineClient {
         // A hung engine must not leave the game locked on the bot's turn. The
         // floor is the original 20s; a movetime search is allowed to overrun
         // by a fixed margin before it counts as hung, because "movetime 5000"
-        // legitimately lands a little after 5s.
-        const budget = movetime > 0 ? movetime + 15000 : 20000;
+        // legitimately lands a little after 5s. Analysis callers that run
+        // deep searches can pass their own timeout.
+        const budget = Number(opts.timeout) > 0 ? Number(opts.timeout) : (movetime > 0 ? movetime + 15000 : 20000);
         this.searchTimer = setTimeout(() => {
           if (this.pending) {
             this.pending = null;
@@ -298,6 +368,15 @@ class ChessEngineClient {
   // handicapped.
   setFullStrength() {
     this.post('setoption name Skill Level value 20');
+    this.post('isready');
+  }
+
+  // Asks for n lines in the info output (MultiPV), so the analysis can see the
+  // best alternative to a move.
+  setMultiPv(n) {
+    const value = Math.max(1, Math.min(5, Math.round(n) || 1));
+    this.multiPv = value;
+    this.post('setoption name MultiPV value ' + value);
     this.post('isready');
   }
 

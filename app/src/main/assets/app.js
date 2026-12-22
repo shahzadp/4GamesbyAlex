@@ -391,7 +391,7 @@ function switchPage(targetPageId) {
 /* The Android shell asks this before it handles a hardware back press (see
  * GameWebViewActivity.WEB_BACK_SCRIPT). Returning true claims the press.
  * Settings step back to the pet; every other page returns false, which lets
- * the activity close and show the Compose launcher â€” the same job the header
+ * the activity close and show the Compose launcher — the same job the header
  * arrow used to do. */
 window.__onAndroidBack = () => {
   // The Lichess online controller claims the press while a match is live.
@@ -2374,7 +2374,7 @@ const flappyGame = {
       ctx.fillText(this.score.toString(), this.width / 2, 60);
     }
 
-    // '+1' floater on every pipe passed â€” a quiet jolt of feedback
+    // '+1' floater on every pipe passed — a quiet jolt of feedback
     if (this.scoreFlash) {
       const age = performance.now() - this.scoreFlash.t0;
       const k = age / 700;
@@ -2508,6 +2508,20 @@ const chessGame = {
   // after the player has moved to another mode.
   botEngineEpoch: 0,
   botDepth: 12,
+  // Set while the coach panel is showing an imported game on the board. The
+  // live game's fields are parked in here until the review closes; see
+  // startReview/endReview below.
+  review: null,
+  // The squares of the move being reviewed, tinted by its verdict:
+  // { from: {r,c}, to: {r,c}, tone: 'blunder' }.
+  reviewMark: null,
+  // Set by the opening drill in chess-coach.js. While it is set the board
+  // hands clicks to it instead of playing a normal game.
+  drill: null,
+  // Every position of the current game (FEN), for the previous/next bar.
+  history: [],
+  browseIndex: 0,
+  browsing: false,
 
   init() {
     this.boardEl = document.getElementById('chessboard');
@@ -2605,6 +2619,12 @@ const chessGame = {
     if (typeof chessOnline !== 'undefined' && chessOnline.matchLive && chessOnline.matchLive()) {
       return;
     }
+    if (this.review) this.endReview();
+    if (this.drill) {
+      const drill = this.drill;
+      this.drill = null;
+      if (drill.cancel) drill.cancel();
+    }
     // The duel controller has to be told first. Resetting writes a record of
     // the match that was in progress, and it takes that record from the move
     // log, the clocks and the final position - all of which this method is
@@ -2612,6 +2632,9 @@ const chessGame = {
     if (this.duelActive) chessDuel.onBoardReset();
 
     this.state = startState || chessInitialState();
+    this.history = [chessToFen(this.state)];
+    this.browseIndex = 0;
+    this.browsing = false;
     this.selected = null;
     this.legalForSelected = [];
     this.capturedWhite = [];
@@ -2630,6 +2653,129 @@ const chessGame = {
     // told last, so that the position the new game starts from is already on
     // the board when it takes note of it.
     if (this.quizActive) chessQuiz.onBoardReset();
+    this.boardChanged();
+  },
+
+  // --- Game review -------------------------------------------------------
+  //
+  // The coach panel can show an imported game on this board, one ply at a
+  // time. The live game's fields are parked while the review is open and put
+  // back when it closes, so reviewing never disturbs a game in progress.
+
+  startReview(game) {
+    if (this.duelActive || this.quizActive || this.onlineActive) return false;
+    if (!this.review) {
+      this.review = {
+        state: this.state,
+        selected: this.selected,
+        legalForSelected: this.legalForSelected,
+        capturedWhite: this.capturedWhite,
+        capturedBlack: this.capturedBlack,
+        moveLog: this.moveLog,
+        pendingPromotion: this.pendingPromotion,
+        botThinking: this.botThinking,
+        // The board may already be turned for a Lichess game; the review puts
+        // its own orientation on and has to give this one back.
+        lichessFlip: !!(this.boardEl && this.boardEl.classList.contains('lichess-flip'))
+      };
+    }
+    this.review.game = game;
+    this.setReviewPly(0);
+    return true;
+  },
+
+  setReviewPly(ply, mark) {
+    if (!this.review) return;
+    const game = this.review.game;
+    const target = Math.max(0, Math.min(game.plies.length, ply));
+    this.review.ply = target;
+    this.reviewMark = mark || null;
+
+    const state = chessInitialState();
+    for (let i = 0; i < target; i++) {
+      const move = chessSanToMove(state, game.plies[i].san);
+      if (!move) break;
+      chessApplyMove(state, move);
+    }
+
+    this.state = state;
+    this.selected = null;
+    this.legalForSelected = [];
+    this.capturedWhite = [];
+    this.capturedBlack = [];
+    this.moveLog = game.plies.slice(0, target).map(ply => ply.san);
+    this.pendingPromotion = null;
+    this._moveLogSignature = null;
+    this.updateUI();
+    this.render();
+
+    // Show the reviewed player's side at the bottom, the way an online game
+    // does. The over-the-board Black glyph rotation is for two people sharing
+    // one screen and would fight the full-board rotation here.
+    if (this.boardEl && this.review) {
+      this.boardEl.classList.remove('otb-flip-black');
+      this.boardEl.classList.toggle('lichess-flip', game.color === 'b');
+    }
+
+    if (this.turnText) {
+      this.turnText.textContent = target === 0
+        ? 'Starting position'
+        : 'Move ' + Math.ceil(target / 2) + ' · ' + game.plies[target - 1].san;
+    }
+  },
+
+  endReview() {
+    if (!this.review) return;
+    const saved = this.review;
+    this.review = null;
+    this.reviewMark = null;
+    this.state = saved.state;
+    this.selected = saved.selected;
+    this.legalForSelected = saved.legalForSelected;
+    this.capturedWhite = saved.capturedWhite;
+    this.capturedBlack = saved.capturedBlack;
+    this.moveLog = saved.moveLog;
+    this.pendingPromotion = saved.pendingPromotion;
+    this.botThinking = saved.botThinking;
+    this._moveLogSignature = null;
+    this.updateUI();
+    this.render();
+    if (this.boardEl) this.boardEl.classList.toggle('lichess-flip', !!saved.lichessFlip);
+    this.boardChanged();
+  },
+
+  // --- Move browsing (the bar under the board) ---------------------------
+
+  // Steps through the positions of the current game without touching it.
+  // Board input is blocked while an older position is shown; going forward
+  // to the last position returns to the live game.
+  browseTo(index) {
+    if (!this.history.length) return;
+    const target = Math.max(0, Math.min(this.history.length - 1, index));
+    this.browseIndex = target;
+    this.browsing = target !== this.history.length - 1;
+    this.state = chessFromFen(this.history[target]);
+    this.selected = null;
+    this.legalForSelected = [];
+    this.updateUI();
+    this.render();
+    if (this.browsing && this.turnText) {
+      this.turnText.textContent = 'Reviewing move ' + Math.ceil(target / 2) +
+        ' of ' + Math.ceil((this.history.length - 1) / 2);
+    }
+    this.boardChanged();
+  },
+
+  browseStep(delta) {
+    if (!this.history.length) return;
+    const from = this.browsing ? this.browseIndex : this.history.length - 1;
+    this.browseTo(from + delta);
+  },
+
+  // Tells the coach bar that the board changed, without coupling the game to
+  // it. The bar listens for this event.
+  boardChanged() {
+    document.dispatchEvent(new CustomEvent('chess:board'));
   },
 
   // --- Rendering --------------------------------------------------------
@@ -2650,6 +2796,19 @@ const chessGame = {
         sq.className = 'chess-square ' + (((r + c) % 2 === 0) ? 'sq-w' : 'sq-b');
         sq.dataset.row = String(r);
         sq.dataset.col = String(c);
+        // Board coordinates, inside the squares so they never take space from
+        // the board. Both sides are built and CSS shows the pair that is on
+        // the viewer's bottom and left edge, so the labels follow the flip.
+        const coord = (kind, side, text) => {
+          const span = document.createElement('span');
+          span.className = 'coord coord-' + kind + ' coord-' + side;
+          span.textContent = text;
+          sq.appendChild(span);
+        };
+        if (r === 7) coord('file', 'file-b', 'abcdefgh'[c]);
+        if (r === 0) coord('file', 'file-t', 'abcdefgh'[c]);
+        if (c === 0) coord('rank', 'rank-l', String(8 - r));
+        if (c === 7) coord('rank', 'rank-r', String(8 - r));
         this.squares.push(sq);
         frag.appendChild(sq);
       }
@@ -2729,6 +2888,12 @@ const chessGame = {
           const idx = r * 8 + c;
           if (quizBadFrom.has(idx)) cls += ' quiz-bad-from';
           if (quizBadTo.has(idx)) cls += ' quiz-bad-to';
+        }
+        if (this.reviewMark) {
+          const from = this.reviewMark.from;
+          const to = this.reviewMark.to;
+          if (from && from.r === r && from.c === c) cls += ' review-from review-' + this.reviewMark.tone;
+          if (to && to.r === r && to.c === c) cls += ' review-to review-' + this.reviewMark.tone;
         }
 
         const piece = this.state.board[r][c];
@@ -2872,6 +3037,14 @@ const chessGame = {
   },
 
   onSquareClick(r, c) {
+    if (this.review) return;
+    if (this.drill) { this.drill.onSquare(r, c); return; }
+    if (this.browsing) {
+      // A tap on the board leaves the history view and returns to the game,
+      // so stepping back never locks the board.
+      this.browseTo(this.history.length - 1);
+      return;
+    }
     if (this.botThinking) return;
     // The quiz asks a question after every move, and the board is off limits
     // until that question has been answered. The question is about the
@@ -2988,6 +3161,9 @@ const chessGame = {
     }
 
     chessApplyMove(this.state, move);
+    this.history.push(chessToFen(this.state));
+    this.browseIndex = this.history.length - 1;
+    this.browsing = false;
 
     // Record as white or black depending on who moved.
     if (before.turn === 'w') this.moveLog.push(san);
@@ -3013,6 +3189,7 @@ const chessGame = {
     else if (this.quizActive) chessQuiz.onMovePlayed();
     else if (this.onlineActive && typeof chessOnline !== 'undefined') chessOnline.onLocalMovePlayed(move);
     else this.maybeBotMove();
+    this.boardChanged();
   },
 
   // --- Stockfish bot ----------------------------------------------------
@@ -3030,6 +3207,12 @@ const chessGame = {
     if (typeof chessOnline !== 'undefined' && chessOnline.matchLive && chessOnline.matchLive()) {
       this.setStatus('Finish the Lichess game first - or Resign it from the bottom bar.');
       return;
+    }
+    if (this.review) this.endReview();
+    if (this.drill) {
+      const drill = this.drill;
+      this.drill = null;
+      if (drill.cancel) drill.cancel();
     }
     // Leaving the 2-player tab while the Lichess choice is idle would leave
     // the flag set and the board permanently locked for the other tabs, so
@@ -3142,11 +3325,23 @@ const chessGame = {
       this.modeLabel.textContent = isDuel ? '2x Stockfish 19'
         : (isBot ? 'Playing Stockfish 19'
         : (isQuiz ? 'Move count quiz'
-        : (this.onlineActive ? 'Lichess Â· Rapid' : '2-player')));
+        : (this.onlineActive ? 'Lichess · Rapid' : '2-player')));
     }
 
     // The match setup panel and the clocks only exist for the 2x mode.
     chessDuel.syncVisibility(isDuel);
+
+    // Duel and quiz get a compact layout: the nav bar, capture tray and move
+    // ticker are not needed there, and hiding them keeps Reset on screen.
+    const stage = document.getElementById('stage-chess');
+    if (stage) {
+      stage.classList.toggle('mode-compact', isDuel || isQuiz);
+      stage.classList.toggle('mode-duel', isDuel);
+      stage.classList.toggle('mode-quiz', isQuiz);
+      // The Lichess view has the board plus the whole online panel; lean
+      // everything a little so it fits without taking anything away.
+      stage.classList.toggle('lichess-active', this.onlineActive);
+    }
 
     // The quiz panel only exists for the quiz mode.
     chessQuiz.syncVisibility(isQuiz);
@@ -3159,9 +3354,9 @@ const chessGame = {
     if (this.choiceRow) this.choiceRow.hidden = this.mode !== 'local';
 
     // Over-the-board: both humans share the screen, so Black's pieces are
-    // shown turned 180Â° towards Black. The Lichess choice keeps the standard
+    // shown turned 180° towards Black. The Lichess choice keeps the standard
     // orientation; so do the engine modes.
-    if (this.boardEl) {
+    if (this.boardEl && !this.review) {
       this.boardEl.classList.toggle('otb-flip-black', this.mode === 'local' && !this.onlineActive);
     }
     if (this.lichessPanel) {
@@ -3205,7 +3400,7 @@ const chessGame = {
       if (typeof chessOnline === 'undefined' || !chessOnline.loaded) {
         // Lock the board while the module is fetched.
         this.onlineActive = true;
-        this.setStatus('Loading Lichessâ€¦');
+        this.setStatus('Loading Lichess…');
         this.updateModeUI();
         return loadLichessModule()
           .then(() => chessOnline.setChoice('lichess'))
@@ -3236,6 +3431,7 @@ const chessGame = {
   },
 
   maybeBotMove() {
+    if (this.review || this.browsing) return;
     if (!this.botEnabled || this.botThinking) return;
     if (this.state.turn !== this.botSide) return;
 
@@ -3625,7 +3821,7 @@ const chessQuiz = {
 
     if (this.el.score) this.el.score.textContent = this.scoreText();
     if (this.el.tally) {
-      this.el.tally.textContent = this.right + ' right Â· ' + this.wrong + ' wrong';
+      this.el.tally.textContent = this.right + ' right · ' + this.wrong + ' wrong';
     }
 
     const ready = this.awaitingAnswer && !!this.question;
@@ -3652,7 +3848,7 @@ const chessQuiz = {
       if (this.finished && this.el.summaryText) {
         this.el.summaryText.textContent =
           (this.outcome ? this.outcome.headline + '. ' : '') +
-          'Final score ' + this.scoreText() + ' Â· ' +
+          'Final score ' + this.scoreText() + ' · ' +
           this.right + ' right, ' + this.wrong + ' wrong.';
       }
     }
@@ -3662,7 +3858,7 @@ const chessQuiz = {
     if (this.finished) return 'The game is over. The final score is below.';
     if (this.awaitingAnswer) {
       return 'How many legal moves does each side have? A move that leaves a ' +
-             'piece hanging does not count. +1 each right, âˆ’1 each wrong.';
+             'piece hanging does not count. +1 each right, −1 each wrong.';
     }
     if (this.moves === 0) {
       return 'Make a move to start the quiz. After every move you will be asked ' +
@@ -3686,13 +3882,13 @@ const chessQuiz = {
       const tally = this.question ? this.question[f.side] : null;
 
       let text;
-      if (f.state === 'right') text = 'correct â€” +1';
-      else if (f.state === 'skipped') text = 'not answered â€” no points';
-      else text = 'you said ' + f.given + ' â€” the answer is ' + f.correct + ' (âˆ’1)';
+      if (f.state === 'right') text = 'correct — +1';
+      else if (f.state === 'skipped') text = 'not answered — no points';
+      else text = 'you said ' + f.given + ' — the answer is ' + f.correct + ' (−1)';
 
       if (tally) {
         const blunders = tally.blunders.length;
-        text += ' Â· ' + tally.total + ' legal, ' + blunders +
+        text += ' · ' + tally.total + ' legal, ' + blunders +
                 (blunders === 1 ? ' blunder' : ' blunders');
       }
 
@@ -3709,7 +3905,7 @@ const chessQuiz = {
 };
 
 // =======================================================
-// 2x STOCKFISH 19 â€” ENGINE VS ENGINE MATCH
+// 2x STOCKFISH 19 — ENGINE VS ENGINE MATCH
 // =======================================================
 //
 // The third chess mode. Two independent Stockfish workers play each other
@@ -4083,7 +4279,7 @@ const chessDuel = {
     if (chessInsufficientMaterial(state)) {
       return { ok: true, state, warning: 'Valid, but neither side has mating material, so the match will be drawn at once.' };
     }
-    return { ok: true, state, message: 'Valid â€” ' + who + ' to move' };
+    return { ok: true, state, message: 'Valid — ' + who + ' to move' };
   },
 
   // Replays the chosen opening from the initial position and returns the moves
@@ -4267,7 +4463,7 @@ const chessDuel = {
 
     const opening = this.selectedOpening();
     if (!opening) {
-      el.openingChip.textContent = 'Standard game â€” no opening';
+      el.openingChip.textContent = 'Standard game — no opening';
       if (el.openingNote) {
         el.openingNote.textContent = 'Pick an opening to have the engines start from a book line.';
         el.openingNote.className = 'duel-note';
@@ -4277,7 +4473,7 @@ const chessDuel = {
 
     const sideWord = this.openingSide === 'both' ? 'Both sides'
       : (this.openingSide === 'w' ? 'White' : 'Black');
-    el.openingChip.textContent = opening.eco + ' Â· ' + opening.name + ' Â· ' + opening.moves.length + ' plies';
+    el.openingChip.textContent = opening.eco + ' · ' + opening.name + ' · ' + opening.moves.length + ' plies';
 
     if (!el.openingNote) return;
     // Read from a freshly computed script rather than from this.script, which
@@ -4556,7 +4752,7 @@ const chessDuel = {
     if (!opening) return 'Match running: ' + this.timeControlTag();
     const who = this.openingSide === 'both' ? 'both sides'
       : (this.openingSide === 'w' ? 'White' : 'Black');
-    return 'Match running: ' + this.timeControlTag() + ' Â· ' + opening.eco + ' ' + opening.name + ' (' + who + ')';
+    return 'Match running: ' + this.timeControlTag() + ' · ' + opening.eco + ' ' + opening.name + ' (' + who + ')';
   },
 
   // Freezes the match without ending it. The board, the move list, the
@@ -5046,12 +5242,12 @@ const chessDuel = {
         entry.moves + (entry.moves === 1 ? ' move' : ' moves'),
         entry.opening,
         when
-      ].join(' Â· ');
+      ].join(' · ');
       return '<button class="history-entry" data-id="' + chessEscapeHtml(entry.id) + '" type="button">' +
         '<span class="history-badge ' + this.historyBadgeClass(entry.result) + '">' +
         chessEscapeHtml(entry.result || '*') + '</span>' +
         '<span class="history-main">' +
-        '<span class="history-line1">' + chessEscapeHtml(entry.headline + ' Â· ' + entry.detail) + '</span>' +
+        '<span class="history-line1">' + chessEscapeHtml(entry.headline + ' · ' + entry.detail) + '</span>' +
         '<span class="history-line2">' + chessEscapeHtml(meta) + '</span>' +
         '</span></button>';
     }).join('');
@@ -5144,7 +5340,7 @@ const chessDuel = {
       return;
     }
     const score = evt.score === null || evt.score === undefined ? '' : formatDuelScore(evt.score);
-    el.textContent = name + ': depth ' + evt.depth + (score ? ' Â· ' + score : '');
+    el.textContent = name + ': depth ' + evt.depth + (score ? ' · ' + score : '');
   },
 
   renderAll() {
@@ -5153,12 +5349,12 @@ const chessDuel = {
 
     if (this.el.startBtn) {
       const label = this.loading
-        ? '<span class="btn-icon">âœ•</span> <span class="btn-label">Cancel</span>'
+        ? '<span class="btn-icon">×</span> <span class="btn-label">Cancel</span>'
         : (this.paused
-          ? '<span class="btn-icon">â–¶</span> <span class="btn-label">Resume</span>'
+          ? '<span class="btn-icon duel-play-icon"></span> <span class="btn-label">Resume</span>'
           : (this.running
-            ? '<span class="btn-icon">â¸</span> <span class="btn-label">Pause</span>'
-            : '<span class="btn-icon">â–¶</span> <span class="btn-label">Start</span>'));
+            ? '<span class="btn-icon duel-pause-icon"></span> <span class="btn-label">Pause</span>'
+            : '<span class="btn-icon duel-play-icon"></span> <span class="btn-label">Start</span>'));
       // renderAll() runs on every render, and renderAll() is reached from
       // updateUI() several times a second during a match. Assigning innerHTML
       // re-parses the markup and drops the button's children each time, so it
@@ -5735,7 +5931,7 @@ function setupVirtualPet() {
       rest: 'Rest',
       askPlaceholder: 'Ask your pet something...',
       greeting: 'Hi! Pet me or ask me anything.',
-      level: n => `Friendship Â· Level ${n}`,
+      level: n => `Friendship · Level ${n}`,
       settingsTitle: 'Voice and AI settings',
       settingsKicker: 'Your companion',
       settingsHeading: 'Settings',
@@ -5759,39 +5955,39 @@ function setupVirtualPet() {
       moodChat: 'Nice to hear from you!',
     },
     ur: {
-      moodHappy: 'Ø®ÙˆØ´ Ø§ÙˆØ± Ù¾ÙØ±Ø¬ÙˆØ´',
-      moodTired: 'ØªÚ¾ÙˆÚ‘Ø§ ØªÚ¾Ú© Ú¯ÛŒØ§ ÛÙˆÚº',
-      moodHungry: 'Ù…Ø¬Ú¾Û’ Ø¨Ú¾ÙˆÚ© Ù„Ú¯ÛŒ ÛÛ’',
-      moodPlayful: 'Ø¢Ù¾ Ú©Û’ Ø³Ø§ØªÚ¾ Ú©Ú¾ÛŒÙ„Ù†Ø§ ÛÛ’',
-      feed: 'Ù¾ÛŒÙ¹',
-      energy: 'ØªÙˆØ§Ù†Ø§Ø¦ÛŒ',
-      joy: 'Ø®ÙˆØ´ÛŒ',
-      play: 'Ú©Ú¾ÛŒÙ„',
-      rest: 'Ø¢Ø±Ø§Ù…',
-      askPlaceholder: 'Ø§Ù¾Ù†Û’ Ù¾Ø§Ù„ØªÙˆ Ø³Û’ Ú©Ú†Ú¾ Ù¾ÙˆÚ†Ú¾ÛŒÚº...',
-      greeting: 'Ø³Ù„Ø§Ù…! Ù…Ø¬Ú¾Û’ Ù¾ÛŒØ§Ø± Ú©Ø±ÛŒÚº ÛŒØ§ Ú©ÙˆØ¦ÛŒ Ø³ÙˆØ§Ù„ Ù¾ÙˆÚ†Ú¾ÛŒÚºÛ”',
-      level: n => `Ø¯ÙˆØ³ØªÛŒ Â· Ø³Ø·Ø­ ${n}`,
-      settingsTitle: 'Ø¢ÙˆØ§Ø² Ø§ÙˆØ± Ø§Û’ Ø¢Ø¦ÛŒ Ø³ÛŒÙ¹Ù†Ú¯Ø²',
-      settingsKicker: 'Ø¢Ù¾ Ú©Ø§ Ø³Ø§ØªÚ¾ÛŒ',
-      settingsHeading: 'Ø³ÛŒÙ¹Ù†Ú¯Ø²',
-      memoriesTitle: 'ÙˆÛ Ø¨Ø§ØªÛŒÚº Ø¬Ùˆ Ù…Ø¬Ú¾Û’ ÛŒØ§Ø¯ ÛÛŒÚº',
-      memoriesHelp: 'ÛŒÛØ§Úº Ù…Ø­ÙÙˆØ¸ Ú©ÛŒ Ú¯Ø¦ÛŒ Ø¨Ø§ØªÛŒÚº ÛØ± Ø¨Ø§Øª Ú†ÛŒØª Ù…ÛŒÚº Ø¢Ù¾ Ú©Û’ Ù¾Ø§Ù„ØªÙˆ Ú©Ùˆ Ø¨ØªØ§Ø¦ÛŒ Ø¬Ø§ØªÛŒ ÛÛŒÚºÛ” Ø¢Ù¾ Ú†ÛŒÙ¹ Ù…ÛŒÚº "ÛŒØ§Ø¯ Ø±Ú©Ú¾Ù†Ø§" Ø¨Ú¾ÛŒ Ù„Ú©Ú¾ Ø³Ú©ØªÛ’ ÛÛŒÚºÛ”',
-      memoryPlaceholder: 'ÛŒØ§Ø¯ Ø±Ú©Ú¾Ù†Û’ Ú©Û’ Ù„ÛŒÛ’ Ú©Ú†Ú¾ Ù„Ú©Ú¾ÛŒÚº...',
-      memoryAdd: 'Ø´Ø§Ù…Ù„ Ú©Ø±ÛŒÚº',
-      memoriesEmpty: 'Ø§Ø¨Ú¾ÛŒ Ú©Ú†Ú¾ Ù…Ø­ÙÙˆØ¸ Ù†ÛÛŒÚº ÛÛ’Û”',
-      memoryEdit: 'ØªØ¨Ø¯ÛŒÙ„ Ú©Ø±ÛŒÚº',
-      memorySave: 'Ù…Ø­ÙÙˆØ¸ Ú©Ø±ÛŒÚº',
-      memoryCancel: 'Ù…Ù†Ø³ÙˆØ®',
-      memoryDelete: 'Ø­Ø°Ù Ú©Ø±ÛŒÚº',
-      memoryNote: 'ÛŒØ§Ø¯ÙˆÚº Ù…ÛŒÚº Ù…Ø­ÙÙˆØ¸ Ú©Ø± Ù„ÛŒØ§',
-      backToGames: 'Ú©Ú¾ÛŒÙ„ÙˆÚº Ù¾Ø± ÙˆØ§Ù¾Ø³',
-      apiKeyLabel: 'OpenRouter API Ú©Ù„ÛŒØ¯',
-      petLanguage: 'Ù¾Ø§Ù„ØªÙˆ Ú©ÛŒ Ø²Ø¨Ø§Ù†',
-      saveKey: 'Ú©Ù„ÛŒØ¯ Ù…Ø­ÙÙˆØ¸ Ú©Ø±ÛŒÚº',
-      forgetKey: 'Ù…Ø­ÙÙˆØ¸ Ú©Ù„ÛŒØ¯ Ø¨Ú¾ÙˆÙ„ Ø¬Ø§Ø¦ÛŒÚº',
-      statusAndroid: 'Android Ù¾Ø± Ù…Ø­ÙÙˆØ¸ Ú©ÛŒØ² Ø§Ø³ Ø¢Ù„Û’ Ù¾Ø± Ø®ÙÛŒÛ Ø±ÛØªÛŒ ÛÛŒÚºÛ”',
-      playReply: 'ÙˆØ§Û! Ø²ÙˆÙ…ÛŒØ² Ú©Ø§ ÙˆÙ‚Øª! Ø¢Ù¾ Ú©Û’ Ø³Ø§ØªÚ¾ Ú©Ú¾ÛŒÙ„Ù†Ø§ Ù…Ø²Û’ Ú©Ø§ ÛÛ’!',
-      moodChat: 'Ø¢Ù¾ Ø³Û’ Ø¨Ø§Øª Ú©Ø± Ú©Û’ Ø®ÙˆØ´ÛŒ ÛÙˆØ¦ÛŒ',
+      moodHappy: 'خوش اور پُرجوش',
+      moodTired: 'تھوڑا تھک گیا ہوں',
+      moodHungry: 'مجھے بھوک لگی ہے',
+      moodPlayful: 'آپ کے ساتھ کھیلنا ہے',
+      feed: 'پیٹ',
+      energy: 'توانائی',
+      joy: 'خوشی',
+      play: 'کھیل',
+      rest: 'آرام',
+      askPlaceholder: 'اپنے پالتو سے کچھ پوچھیں...',
+      greeting: 'سلام! مجھے پیار کریں یا کوئی سوال پوچھیں۔',
+      level: n => `دوستی · سطح ${n}`,
+      settingsTitle: 'آواز اور اے آئی سیٹنگز',
+      settingsKicker: 'آپ کا ساتھی',
+      settingsHeading: 'سیٹنگز',
+      memoriesTitle: 'وہ باتیں جو مجھے یاد ہیں',
+      memoriesHelp: 'یہاں محفوظ کی گئی باتیں ہر بات چیت میں آپ کے پالتو کو بتائی جاتی ہیں۔ آپ چیٹ میں "یاد رکھنا" بھی لکھ سکتے ہیں۔',
+      memoryPlaceholder: 'یاد رکھنے کے لیے کچھ لکھیں...',
+      memoryAdd: 'شامل کریں',
+      memoriesEmpty: 'ابھی کچھ محفوظ نہیں ہے۔',
+      memoryEdit: 'تبدیل کریں',
+      memorySave: 'محفوظ کریں',
+      memoryCancel: 'منسوخ',
+      memoryDelete: 'حذف کریں',
+      memoryNote: 'یادوں میں محفوظ کر لیا',
+      backToGames: 'کھیلوں پر واپس',
+      apiKeyLabel: 'OpenRouter API کلید',
+      petLanguage: 'پالتو کی زبان',
+      saveKey: 'کلید محفوظ کریں',
+      forgetKey: 'محفوظ کلید بھول جائیں',
+      statusAndroid: 'Android پر محفوظ کیز اس آلے پر خفیہ رہتی ہیں۔',
+      playReply: 'واہ! زومیز کا وقت! آپ کے ساتھ کھیلنا مزے کا ہے!',
+      moodChat: 'آپ سے بات کر کے خوشی ہوئی',
     },
   };
 
@@ -5861,19 +6057,19 @@ function setupVirtualPet() {
   /* Recognises the two ways a player asks the pet to remember something:
      an English command at the start of the sentence ("remember my birthday
      is 5 May", "please remember that I like blue"), and the Urdu command at
-     the end ("Ù…ÛŒØ±ÛŒ Ø³Ø§Ù„Ú¯Ø±Û 5 Ù…Ø¦ÛŒ ÛÛ’ØŒ ÛŒØ§Ø¯ Ø±Ú©Ú¾Ù†Ø§" or "mera birthday 5 may hai
+     the end ("میری سالگرہ 5 مئی ہے، یاد رکھنا" or "mera birthday 5 may hai
      yaad rakhna"). Returns the fact itself, or an empty string. */
   function extractMemory(raw) {
     const text = String(raw || '').trim();
     if (!text) return '';
     let match = text.match(/^(?:please\s+)?remember(?:\s+(?:this|that|it))?\s*[:,]?\s+([\s\S]+)$/i);
     if (match && match[1].trim()) return match[1].trim();
-    const urduCommand = /(?:ÛŒØ§Ø¯\s*Ø±Ú©Ú¾Ù†Ø§|ÛŒØ§Ø¯\s*Ø±Ú©Ú¾Ùˆ|ÛŒØ§Ø¯\s*Ø±Ú©Ú¾ÛŒÚº|ÛŒØ§Ø¯\s*Ø±Ú©Ú¾)[\s:ØŒ,!.Û”]*$/;
+    const urduCommand = /(?:یاد\s*رکھنا|یاد\s*رکھو|یاد\s*رکھیں|یاد\s*رکھ)[\s:،,!.۔]*$/;
     if (urduCommand.test(text)) {
-      const body = text.replace(urduCommand, '').replace(/[\sØŒ,:]+$/, '').trim();
+      const body = text.replace(urduCommand, '').replace(/[\s،,:]+$/, '').trim();
       if (body) return body;
     }
-    match = text.match(/^(.*?)[,ØŒ]?\s*(?:please\s+)?yaad\s*(?:rakhna|rakho|rakhein|rakh)\s*[.!]?$/i);
+    match = text.match(/^(.*?)[,،]?\s*(?:please\s+)?yaad\s*(?:rakhna|rakho|rakhein|rakh)\s*[.!]?$/i);
     if (match && match[1].trim()) return match[1].trim();
     return '';
   }
@@ -5911,14 +6107,14 @@ function setupVirtualPet() {
 
       const edit = document.createElement('button');
       edit.type = 'button';
-      edit.textContent = 'âœï¸';
+      edit.textContent = '✏️';
       edit.title = T.memoryEdit;
       edit.setAttribute('aria-label', T.memoryEdit);
       edit.addEventListener('click', () => startMemoryEdit(row, memory));
 
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.textContent = 'ðŸ—‘ï¸';
+      remove.textContent = '🗑️';
       remove.title = T.memoryDelete;
       remove.setAttribute('aria-label', T.memoryDelete);
       remove.addEventListener('click', () => deleteMemory(memory.id));
@@ -5947,13 +6143,13 @@ function setupVirtualPet() {
 
     const save = document.createElement('button');
     save.type = 'button';
-    save.textContent = 'âœ“';
+    save.textContent = '✓';
     save.title = T.memorySave;
     save.setAttribute('aria-label', T.memorySave);
 
     const cancel = document.createElement('button');
     cancel.type = 'button';
-    cancel.textContent = 'âœ•';
+    cancel.textContent = '✕';
     cancel.title = T.memoryCancel;
     cancel.setAttribute('aria-label', T.memoryCancel);
 
@@ -6074,7 +6270,7 @@ function setupVirtualPet() {
       hint = document.createElement('div');
       hint.className = 'pet-hint';
       hint.setAttribute('aria-hidden', 'true');
-      hint.textContent = 'â† drag to turn the pet â†’';
+      hint.textContent = '← drag to turn the pet →';
       const wrap = petWorld.querySelector('.pet-image-wrap');
       if (wrap) wrap.appendChild(hint);
     }
@@ -6542,7 +6738,7 @@ function setupVirtualPet() {
     });
   }
 
-  // Pet language. English by default, Urdu selectable â€” the choice is
+  // Pet language. English by default, Urdu selectable — the choice is
   // mirrored to the native side for text-to-speech and the speech recogniser.
   const languageSelect = document.getElementById('pet-language');
   if (languageSelect) {
@@ -6669,8 +6865,8 @@ function setupVirtualPet() {
     document.getElementById('pet-send').disabled = true;
 
     const PET_PROMPTS = {
-      en: 'You are a friendly, playful virtual pet dog in a mobile game. Speak simply and warmly. If the player asks you to write a story, write a full story â€” never give a one-line reply. If the player writes in Urdu, reply in Urdu.',
-      ur: 'Ø¢Ù¾ Ø§ÛŒÚ© Ù…ÙˆØ¨Ø§Ø¦Ù„ Ú¯ÛŒÙ… Ú©Û’ Ø¯ÙˆØ³ØªØ§Ù†Û Ø§ÙˆØ± Ø´ÙˆØ® ÙˆØ±Ú†ÙˆØ¦Ù„ Ù¾Ø§Ù„ØªÙˆ Ú©ØªÛ’ ÛÛŒÚºÛ” Ø³Ø§Ø¯Û Ø§ÙˆØ± Ù¾ÙØ±Ø¬ÙˆØ´ Ø§Ù†Ø¯Ø§Ø² Ù…ÛŒÚº Ø¨Ø§Øª Ú©Ø±ÛŒÚºÛ” Ø§Ú¯Ø± Ú©Ú¾Ù„Ø§Ú‘ÛŒ Ú©ÛØ§Ù†ÛŒ Ù…Ø§Ù†Ú¯Û’ ØªÙˆ Ù¾ÙˆØ±ÛŒ Ú©ÛØ§Ù†ÛŒ Ù„Ú©Ú¾ÛŒÚºÛ” Ø§Ú¯Ø± Ú©Ú¾Ù„Ø§Ú‘ÛŒ Ø§Ø±Ø¯Ùˆ Ù…ÛŒÚº Ù„Ú©Ú¾Û’ ØªÙˆ Ø§Ø±Ø¯Ùˆ Ù…ÛŒÚº Ø¬ÙˆØ§Ø¨ Ø¯ÛŒÚºÛ”'
+      en: 'You are a friendly, playful virtual pet dog in a mobile game. Speak simply and warmly. If the player asks you to write a story, write a full story — never give a one-line reply. If the player writes in Urdu, reply in Urdu.',
+      ur: 'آپ ایک موبائل گیم کے دوستانہ اور شوخ ورچوئل پالتو کتے ہیں۔ سادہ اور پُرجوش انداز میں بات کریں۔ اگر کھلاڑی کہانی مانگے تو پوری کہانی لکھیں۔ اگر کھلاڑی اردو میں لکھے تو اردو میں جواب دیں۔'
     };
 
     /* Facts the player saved. They ride along with every request, and the

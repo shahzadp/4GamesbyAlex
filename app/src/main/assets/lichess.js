@@ -470,9 +470,7 @@ const chessOnline = {
       this.ensureEventStream();
     }
     if (this.isSignedIn()) {
-      this.setStatusNote(this.match
-        ? 'Match in progress - good luck!'
-        : 'Tap Find game to look for a Rapid opponent.');
+      this.setStatusNote(this.match ? 'Match in progress - good luck!' : '');
     } else {
       this.setStatusNote('Sign in with Lichess to play online.');
     }
