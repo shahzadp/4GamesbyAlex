@@ -19,19 +19,6 @@
   -->
   <link rel="preload" href="fonts/outfit-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
-  <script>
-    /* The bundle is shared with the browser. In the app, GameWebViewActivity
-     * always boots with a game hash (#flappy, #chess, #pet); painting the
-     * launcher first and switching after app.js runs showed the old launcher
-     * for a frame or two on the way into every game. Marking the document
-     * here lets CSS hide page-main before the first paint instead. */
-    (function () {
-      var hash = (window.location.hash || '').replace('#', '');
-      if (hash === 'flappy' || hash === 'chess' || hash === 'pet') {
-        document.documentElement.classList.add('boot-game');
-      }
-    })();
-  </script>
   <style>
     html.boot-game #page-main { display: none !important; }
   </style>
@@ -57,37 +44,6 @@
 
       <!-- 2x2 Mobile App Grid -->
       <div class="app-grid-2x2">
-        <!-- Card 1: Flappy Bird -->
-        <button class="app-launch-card flappy-card" data-target="flappy">
-          <div class="card-thumb">
-            <!-- Traced 1:1 from the bird the game draws on its canvas
-                 (app.js, drawBird): same body, belly, eye, beak and wing at the
-                 same radius-14 coordinates, so the card shows the exact creature
-                 that flies in the game rather than a look-alike. -->
-            <span class="card-art">
-              <svg class="bird-card-art" viewBox="-16 -16 36 32" aria-hidden="true" focusable="false">
-                <circle cx="0" cy="0" r="14" fill="#facc15" stroke="#ca8a04" stroke-width="2.5"/>
-                <circle cx="-2" cy="3" r="9" fill="#fef08a"/>
-                <circle cx="6" cy="-5" r="5" fill="#fff"/>
-                <circle cx="7" cy="-5" r="2.5" fill="#000"/>
-                <path d="M10 -2 L19 2 L10 6 Z" fill="#f97316" stroke="#c2410c"
-                      stroke-width="1.5" stroke-linejoin="round"/>
-                <g transform="translate(-5 0) rotate(-17)">
-                  <ellipse rx="7" ry="5" fill="#fff" stroke="#ca8a04" stroke-width="2"/>
-                </g>
-              </svg>
-            </span>
-          </div>
-          <div class="card-meta">
-            <span class="card-index" aria-hidden="true">01</span>
-            <h2>Flappy Bird</h2>
-            <span class="card-go" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
-                   stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
-            </span>
-          </div>
-        </button>
-
         <!-- Card 2: Chess -->
         <button class="app-launch-card chess-card" data-target="chess">
           <div class="card-thumb">
@@ -170,101 +126,6 @@
       <footer class="app-footer-bar">
         <span>Four Games &bull; One Tap</span>
       </footer>
-    </section>
-
-    <!-- ================= PAGE 1: FLAPPY BIRD ================= -->
-    <section id="page-flappy" class="page" data-page="flappy">
-      <!-- Mobile Top App Bar -->
-      <header class="mobile-top-bar">
-        <!-- No navigation arrows: leave the game with the system back button.
-             Same treatment the pet page got. Spacers keep the title centred. -->
-        <span class="top-bar-spacer" aria-hidden="true"></span>
-        <div class="bar-title-box">
-          <span class="bar-subtitle">Mini Game 01</span>
-          <h2 class="bar-title">Flappy Bird</h2>
-        </div>
-        <span class="top-bar-spacer" aria-hidden="true"></span>
-      </header>
-
-      <!-- Game Stage -->
-      <div class="mobile-stage-container" id="stage-flappy">
-        <div class="arcade-cabinet">
-          <canvas id="flappy-canvas" width="360" height="520"></canvas>
-          
-          <!-- Start Screen Overlay -->
-          <div id="flappy-start-screen" class="flappy-overlay active">
-            <div class="retro-title">FLAPPY BIRD</div>
-            <p class="instructions-pill">Tap screen to flap</p>
-            <button id="btn-start-flappy" class="arcade-btn">TAP TO FLY</button>
-            <button id="btn-flappy-customize-start" class="arcade-btn-ghost" type="button">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2a10 10 0 0 0 0 20c.93 0 1.65-.75 1.65-1.69 0-.43-.15-.83-.4-1.15-.24-.33-.4-.72-.4-1.15A1.75 1.75 0 0 1 14.6 16.4c3.4.15 6.9-2.35 7.4-6.15A10 10 0 0 0 12 2z"/>
-              </svg>
-              <span>Customize</span>
-            </button>
-          </div>
-
-          <!-- Game Over Screen Overlay -->
-          <div id="flappy-gameover-screen" class="flappy-overlay">
-            <div class="retro-gameover">GAME OVER</div>
-            <p id="flappy-newbest" class="flappy-newbest">NEW BEST!</p>
-            <div class="score-board">
-              <div class="score-row">
-                <span>SCORE</span>
-                <span id="flappy-final-score" class="score-num">0</span>
-              </div>
-              <div class="score-row">
-                <span>BEST</span>
-                <span id="flappy-best-score" class="score-num">0</span>
-              </div>
-            </div>
-            <button id="btn-restart-flappy" class="arcade-btn">PLAY AGAIN</button>
-            <button id="btn-flappy-customize-gameover" class="arcade-btn-ghost" type="button">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
-                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2a10 10 0 0 0 0 20c.93 0 1.65-.75 1.65-1.69 0-.43-.15-.83-.4-1.15-.24-.33-.4-.72-.4-1.15A1.75 1.75 0 0 1 14.6 16.4c3.4.15 6.9-2.35 7.4-6.15A10 10 0 0 0 12 2z"/>
-              </svg>
-              <span>Customize</span>
-            </button>
-          </div>
-
-          <!-- Customize overlay: every theme bundles sky, bird, pipes and
-               land together so looks never clash. -->
-          <div id="flappy-customize-screen" class="flappy-overlay flappy-customize-screen"
-               role="dialog" aria-modal="true" aria-label="Customize look">
-            <div class="customize-card">
-              <div class="customize-head">
-                <div class="customize-heading">
-                  <span class="customize-eyebrow">Cosmetics</span>
-                  <span class="customize-title">Pick your look</span>
-                </div>
-                <button id="btn-flappy-customize-close" class="customize-close" type="button"
-                        aria-label="Close">&#x2715;</button>
-              </div>
-              <p class="customize-note">Each set bundles the sky, bird, pipes and ground so the look always matches.</p>
-              <div class="customize-grid" id="flappy-theme-grid"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Action Toolbar Below Game Screen -->
-        <div class="mobile-bottom-actions flappy-bottom-bar">
-          <div class="mobile-stat-pill">
-            <span class="pill-label">BEST:</span>
-            <span class="pill-value" id="sidebar-high-score">0</span>
-          </div>
-          <button id="btn-flappy-customize" class="mobile-btn flappy-customize-btn" type="button"
-                  aria-haspopup="dialog" aria-controls="flappy-customize-screen">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
-                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2a10 10 0 0 0 0 20c.93 0 1.65-.75 1.65-1.69 0-.43-.15-.83-.4-1.15-.24-.33-.4-.72-.4-1.15A1.75 1.75 0 0 1 14.6 16.4c3.4.15 6.9-2.35 7.4-6.15A10 10 0 0 0 12 2z"/>
-            </svg>
-            <span class="btn-label">Customize</span>
-          </button>
-        </div>
-        <div id="flappy-status" class="flappy-status-line" role="status" aria-live="polite"></div>
-      </div>
     </section>
 
     <!-- ================= PAGE 2: CHESS ================= -->
@@ -762,30 +623,39 @@
               <div class="coach-import-row">
                 <label class="coach-count-label">Latest
                   <select id="coach-count" class="coach-input coach-count-select">
-                    <option value="10">10 games</option>
-                    <option value="20" selected>20 games</option>
-                    <option value="50">50 games</option>
                     <option value="100">100 games</option>
+                    <option value="250" selected>250 games</option>
+                    <option value="500">500 games</option>
+                    <option value="1000">1000 games</option>
                   </select>
                 </label>
                 <button id="coach-start" class="coach-btn coach-btn-primary" type="button">Import &amp; analyze</button>
                 <button id="coach-update" class="coach-btn" type="button">Check for new games</button>
+                <button id="coach-resume" class="coach-btn" type="button" hidden>Resume</button>
               </div>
             </section>
 
             <!-- Progress: only while an import runs -->
             <section id="coach-progress-block" class="coach-block" hidden>
               <div class="coach-block-head">
-                <h4 class="coach-block-title">Progress</h4>
+                <div class="coach-progress-title">
+                  <h4 class="coach-block-title">Progress</h4>
+                  <span id="coach-phase" class="coach-phase">Preparing…</span>
+                </div>
                 <button id="coach-stop" class="coach-btn coach-btn-small" type="button" disabled>Stop</button>
               </div>
-              <p id="coach-status" class="coach-status" role="status" aria-live="polite">
-                Nothing is running yet. Pick an account above and import your games.
-              </p>
               <div class="coach-progress"><div id="coach-bar" class="coach-bar"></div></div>
+              <p id="coach-status" class="coach-status" role="status" aria-live="polite">
+                Pick an account above and import your games.
+              </p>
+              <div class="coach-progress-meta">
+                <span id="coach-pct" class="coach-pct"></span>
+                <span id="coach-eta" class="coach-eta"></span>
+                <span id="coach-detail" class="coach-detail"></span>
+              </div>
               <p class="coach-help">
-                First every position gets a quick check. Moves that look doubtful get a
-                second, deeper look, so most positions are searched only once.
+                You can leave the app while it runs - progress is saved and picks up
+                where it left off.
               </p>
             </section>
 
@@ -826,8 +696,17 @@
                 <summary>Engine settings</summary>
               <div class="coach-fields">
                 <label class="coach-field">Engines at once
-                  <input id="coach-workers" class="coach-input" type="number" min="1" max="6" step="1"
-                         value="4" inputmode="numeric">
+                  <select id="coach-workers" class="coach-input coach-count-select">
+                    <option value="auto" selected>Auto</option>
+                    <option value="1">1 engine</option>
+                    <option value="2">2 engines</option>
+                    <option value="3">3 engines</option>
+                    <option value="4">4 engines</option>
+                    <option value="5">5 engines</option>
+                    <option value="6">6 engines</option>
+                    <option value="7">7 engines</option>
+                    <option value="8">8 engines</option>
+                  </select>
                 </label>
                 <label class="coach-field">Quick check depth
                   <input id="coach-depth1" class="coach-input" type="number" min="6" max="18" step="1"
@@ -838,9 +717,11 @@
                          value="16" inputmode="numeric">
                 </label>
               </div>
+              <p id="coach-auto-note" class="coach-help"></p>
               <p class="coach-help">
-                More engines at once is faster but uses more battery and heats the phone.
-                Depth is how hard Stockfish thinks: higher is more accurate and slower.
+                Auto uses every core your phone has for large imports (up to 8 single-threaded
+                engines), while keeping the same depths. More engines is faster, at the cost of
+                battery and heat.
               </p>
               <div class="coach-power-row">
                 <span id="coach-power-status" class="coach-power-status">Background protection</span>
@@ -1026,6 +907,18 @@
 
   </div>
 
+  <script>
+    // One-shot migration of the old WebView Flappy best score and theme into
+    // native SharedPreferences, now that Flappy runs as a Compose activity.
+    (function () {
+      if (typeof AndroidBridge === 'undefined' || !AndroidBridge.mirrorFlappyPrefs) return;
+      try {
+        var best = parseInt(localStorage.getItem('flappy_best_score') || '0', 10) || 0;
+        var theme = localStorage.getItem('flappy_theme') || 'classic';
+        AndroidBridge.mirrorFlappyPrefs(best, theme);
+      } catch (e) { /* no WebView storage */ }
+    })();
+  </script>
   <script defer src="chess-core.js"></script>
   <script defer src="chess-openings.js"></script>
   <script defer src="chess-theory.js"></script>
@@ -1036,7 +929,7 @@
   <!--
     pet3d/pet3d.js (~550 KB of three.js) is deliberately NOT loaded here.
     It used to be a blocking script on every launch, so every player paid to
-    parse and compile it even if they only ever opened Flappy Bird. app.js
+    parse and compile it even if they only ever opened Chess. app.js
     injects it the first time the pet page is opened; see loadPet3DScript().
   -->
   <script defer src="app.js"></script>

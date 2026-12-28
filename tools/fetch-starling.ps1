@@ -25,11 +25,11 @@ param([switch]$Force)
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$version = '0.9.0'
+$version = '0.9.3'
 $abi = 'arm64-v8a'
 $asset = "starling-$version-$abi.apk"
 $base = "https://github.com/starling-client/starling/releases/download/v$version"
-$expected = 'fd31e8d90a0e787c315846ddaa81e66cc916607e67cba702658d2d569689a571'
+$expected = 'e0c75d72345c82e03b412dd7cb60d5faee79915ddc4b6b6e08260ec544df6cb8'
 
 $downloadDir = if ($env:HORIZON_INSTALLERS) { $env:HORIZON_INSTALLERS } else { 'D:\dev\Installers\horizon' }
 $apkPath = Join-Path $downloadDir $asset
@@ -69,6 +69,11 @@ Write-Output "VERIFIED: $actual"
 # they compile against this app's package and R class.
 
 New-Item -ItemType Directory -Force -Path $jniDir, $fontDir | Out-Null
+# Drop libraries from earlier Starling versions (e.g. libhorizon_* from 0.9.0)
+# so an upgrade does not carry hundreds of MB of stale native payload.
+Get-ChildItem -Path $jniDir -Filter 'lib*.so' | Where-Object {
+    $_.Name -notlike 'libstockfish*'
+} | Remove-Item -Force
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead($apkPath)
 try {
@@ -97,8 +102,8 @@ finally {
 }
 
 # --- 4. Sanity check -------------------------------------------------------
-$soPath = Join-Path $jniDir 'libhorizon_android.so'
-if (-not (Test-Path $soPath)) { throw "libhorizon_android.so was not staged into $jniDir." }
+$soPath = Join-Path $jniDir 'libsunrise_android.so'
+if (-not (Test-Path $soPath)) { throw "libsunrise_android.so was not staged into $jniDir." }
 $bytes = [System.IO.File]::ReadAllBytes($soPath)
 if ($bytes.Length -lt 4 -or $bytes[0] -ne 0x7F -or $bytes[1] -ne 0x45 -or
     $bytes[2] -ne 0x4C -or $bytes[3] -ne 0x46) {

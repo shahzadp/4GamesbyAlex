@@ -45,6 +45,8 @@ android {
         // Bumped for every release build: an installer treats a package with
         // the same version code as "already installed" and refuses to replace
         // it, so the fix builds would never reach the device.
+        // 47 / 1.42 = Starling 0.9.3 (Sunrise), single-job native coach
+        //              analysis with the compact NNUE and dotprod/NEON kernels.
         // 46 / 1.41 = coach program, exercises, opening theory and board
         //              chrome; asset responses are no longer cached.
         // 45 / 1.40 = Starling forked in as the fourth game, with shared
@@ -55,8 +57,8 @@ android {
         // Coral Lagoon). Each theme ships sky, bird, pipes and ground as a
         // matched set so they never clash. Flappy Bird renders on tap and
         // adds haptics, '+1' floater, NEW BEST ribbon, and static Classic Day.
-        versionCode = 46
-        versionName = "1.41"
+        versionCode = 47
+        versionName = "1.42"
     }
 
     signingConfigs {

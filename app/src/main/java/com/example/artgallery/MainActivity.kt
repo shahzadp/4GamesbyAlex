@@ -21,11 +21,10 @@ import io.github.juanluci.starling.LauncherActivity
  * The launcher.
  *
  * This used to be a WebView pointed at `assets/index.html`, which meant the home
- * screen was HTML and every game was a page inside it. It is Compose now: the
- * three browser games still come from that same bundle, but each one opens in
- * its own [GameWebViewActivity] at its URL hash. The fourth card starts the
- * forked Starling client, which runs in its own process so a native crash (or
- * its event loop ending the process) cannot take this launcher down.
+ * screen was HTML and every game was a page inside it. It is Compose now:
+ * Flappy Bird runs natively in [FlappyActivity], Chess and Virtual Pet open in
+ * their own [GameWebViewActivity] at their URL hash, and Starling runs in its
+ * own process so a native crash cannot take this launcher down.
  *
  * The web bundle's own launcher page is still in the APK. It is not reachable
  * from here on purpose; see [GameWebViewActivity] for how leaving a game comes
@@ -39,7 +38,7 @@ class MainActivity : ComponentActivity() {
 
   private var companionName by mutableStateOf("")
 
-  /** Starling ships only arm64 libraries; the other three games are universal. */
+  /** Starling ships only arm64 libraries; the Compose and WebView games are universal. */
   private val starlingSupported: Boolean
     get() = Build.SUPPORTED_ABIS.any { it.equals("arm64-v8a", ignoreCase = true) }
 
@@ -81,6 +80,9 @@ class MainActivity : ComponentActivity() {
           Intent(this, GameWebViewActivity::class.java)
             .putExtra(GameCatalog.EXTRA_GAME_ID, game.id)
         )
+
+      GameKind.NativeFlappy ->
+        startActivity(Intent(this, FlappyActivity::class.java))
 
       GameKind.NativeStarling ->
         // The card is disabled without arm64; this is a belt-and-braces guard.

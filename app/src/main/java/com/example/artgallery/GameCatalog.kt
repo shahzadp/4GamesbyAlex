@@ -3,14 +3,17 @@ package com.example.artgallery
 /**
  * The four games the launcher offers and how each one is hosted.
  *
- * Three of them are the bundled web build: they load from `assets/index.html`
- * and are handed to [GameWebViewActivity]. The fourth is the forked Starling
- * client: its engine and Java bridge ship inside this APK and run in their own
- * process, started from the fourth card.
+ * Flappy Bird is a native Jetpack Compose game ([FlappyActivity]). Chess and
+ * Virtual Pet are the bundled web build: they load from `assets/index.html`
+ * and are handed to [GameWebViewActivity]. Starling is the forked Rust client:
+ * its engine and Java bridge ship inside this APK and run in their own process.
  */
 enum class GameKind {
   /** Runs inside [GameWebViewActivity] from the bundled web build. */
   Web,
+
+  /** Native Jetpack Compose game ([FlappyActivity]); no WebView. */
+  NativeFlappy,
 
   /** Starts the forked Starling client in its own process. */
   NativeStarling,
@@ -40,7 +43,7 @@ object GameCatalog {
         title = "Flappy Bird",
         tagline = "Tap to fly",
         accent = 0xFF38ADFF,
-        kind = GameKind.Web,
+        kind = GameKind.NativeFlappy,
       ),
       GameEntry(
         id = "chess",

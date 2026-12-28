@@ -1,6 +1,8 @@
 package com.example.artgallery
 
+import android.app.ActivityManager
 import android.content.Context
+import android.util.Log
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
@@ -30,8 +32,19 @@ class CoachEngine(private val context: Context) {
     private var input: BufferedWriter? = null
     private var output: BufferedReader? = null
 
-    fun start(): Boolean {
-        val binary = File(context.applicationInfo.nativeLibraryDir, BINARY_NAME)
+    fun start(preferDotProd: Boolean = true): Boolean {
+        val dir = File(context.applicationInfo.nativeLibraryDir)
+        if (preferDotProd && supportsDotProd()) {
+            val fast = File(dir, "libstockfish_dotprod.so")
+            // A CPU may advertise dotprod in /proc/cpuinfo yet fault on sdot,
+            // or on big.LITTLE chips only some cores may support it. Verify
+            // with a real depth-1 NNUE search before accepting the fast binary.
+            if (fast.canExecute() && startWith(fast)) return true
+        }
+        return startWith(File(dir, BINARY_NAME))
+    }
+
+    private fun startWith(binary: File): Boolean {
         if (!binary.canExecute()) return false
 
         val started = runCatching {
@@ -44,15 +57,40 @@ class CoachEngine(private val context: Context) {
 
         send("uci")
         if (!waitFor("uciok")) return fail()
+        // One thread per process: with up to eight engines each core runs an
+        // independent search with no thread synchronisation overhead.
         send("setoption name Threads value 1")
-        send("setoption name Hash value $HASH_MB")
+        // Cap per-engine hash so eight processes together never exceed ~512 MB
+        // of native memory on budget phones.
+        val memInfo = ActivityManager.MemoryInfo()
+        runCatching {
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(memInfo)
+        }
+        val totalGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
+        val hashMb = when {
+            totalGb >= 6.0 -> 64
+            totalGb >= 4.0 -> 32
+            else -> 16
+        }
+        send("setoption name Hash value $hashMb")
+        send("setoption name Move Overhead value 0")
+        send("setoption name MultiPV value 1")
+        send("setoption name Ponder value false")
         send("isready")
         if (!waitFor("readyok")) return fail()
+        // The UCI handshake alone does not run NNUE inference, so a dotprod
+        // binary on a CPU that merely advertises the feature could pass it
+        // and then fault on the first real position. One depth-1 search proves
+        // the kernel actually works on this chip before we accept it.
+        if (search(START_FEN, 1) == null) return fail()
+        Log.i("CoachEngine", "started ${binary.name} (hash ${hashMb}MB)")
         return true
     }
 
     /** Searches one position. Returns null when the process died. */
     fun search(fen: String, depth: Int): Result? {
+        // No "ucinewgame": keeping the transposition table between positions
+        // lets consecutive plies and repeated openings reuse earlier work.
         if (!send("position fen $fen")) return null
         if (!send("go depth $depth")) return null
 
@@ -64,23 +102,31 @@ class CoachEngine(private val context: Context) {
         while (true) {
             val line = runCatching { reader.readLine() }.getOrNull() ?: return null
             if (line.startsWith("info ")) {
-                val depthMatch = DEPTH.find(line)
-                if (depthMatch != null) reached = depthMatch.groupValues[1].toInt()
+                val d = intAfter(line, " depth ")
+                if (d != null) reached = d
                 if (!line.contains("lowerbound") && !line.contains("upperbound")) {
-                    val scoreMatch = SCORE.find(line)
-                    if (scoreMatch != null) {
-                        mate = scoreMatch.groupValues[1] == "mate"
-                        score = scoreMatch.groupValues[2].toInt()
+                    val scoreAt = line.indexOf(" score ")
+                    if (scoreAt >= 0) {
+                        val rest = line.substring(scoreAt + 7)
+                        if (rest.startsWith("cp ")) {
+                            mate = false
+                            intAfter(rest, "cp ")?.let { score = it }
+                        } else if (rest.startsWith("mate ")) {
+                            mate = true
+                            intAfter(rest, "mate ")?.let { score = it }
+                        }
                     }
                 }
-                val pvMatch = PV.find(line)
-                if (pvMatch != null) pv = pvMatch.groupValues[1].trim().split(WHITESPACE)
+                val pvAt = line.indexOf(" pv ")
+                if (pvAt >= 0) pv = line.substring(pvAt + 4).trim().split(' ')
             } else if (line.startsWith("bestmove")) {
-                val best = line.split(' ').getOrNull(1) ?: return null
+                val best = bestMove(line) ?: return null
                 return Result(best, score, mate, reached, pv)
             }
         }
     }
+
+    fun alive(): Boolean = runCatching { process?.isAlive == true }.getOrDefault(false)
 
     fun stop() {
         runCatching {
@@ -116,12 +162,41 @@ class CoachEngine(private val context: Context) {
         return false
     }
 
+    // ARMv8.2-A int8 dot product (sdot) roughly doubles NNUE matmul
+    // throughput. Budget chips like the Unisoc T7280 vary in whether they
+    // expose it, so detect it at runtime and keep a plain-NEON fallback.
+    private fun supportsDotProd(): Boolean = runCatching {
+        File("/proc/cpuinfo").useLines { lines ->
+            lines.any { line ->
+                line.startsWith("Features") &&
+                    (line.contains("dotprod") || line.contains("asimddp"))
+            }
+        }
+    }.getOrDefault(false)
+
     private companion object {
         const val BINARY_NAME = "libstockfish.so"
-        const val HASH_MB = 32
-        val DEPTH = Regex("\\bdepth (\\d+)")
-        val SCORE = Regex("\\bscore (cp|mate) (-?\\d+)")
-        val PV = Regex("\\bpv (.+)$")
-        val WHITESPACE = Regex("\\s+")
+        const val START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+        // Plain index parsing beats regex on the ~30 info lines Stockfish
+        // emits for every one of tens of thousands of positions.
+        fun intAfter(line: String, token: String): Int? {
+            val at = line.indexOf(token)
+            if (at < 0) return null
+            val start = at + token.length
+            var end = start
+            if (end < line.length && line[end] == '-') end++
+            while (end < line.length && line[end] in '0'..'9') end++
+            return if (end == start || (end == start + 1 && line[start] == '-')) null
+            else line.substring(start, end).toIntOrNull()
+        }
+
+        fun bestMove(line: String): String? {
+            val at = line.indexOf(' ')
+            if (at < 0) return null
+            val start = at + 1
+            val end = line.indexOf(' ', start)
+            return line.substring(start, if (end < 0) line.length else end).ifEmpty { null }
+        }
     }
 }

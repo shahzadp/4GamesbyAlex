@@ -87,7 +87,6 @@ body {
 }
 
 body.theme-main { background: radial-gradient(circle at 50% 10%, #151a2d 0%, #05070c 85%); }
-body.theme-flappy { background: radial-gradient(circle at 50% 10%, #1c2738 0%, #05070c 85%); }
 body.theme-chess { background: radial-gradient(circle at 50% 10%, #10261f 0%, #05070c 85%); }
 body.theme-pet { background: radial-gradient(circle at 50% 10%, #272a2f 0%, #05070c 85%); }
 body.theme-pet-settings { background: radial-gradient(circle at 50% 10%, #24272c 0%, #05070c 85%); }
@@ -328,7 +327,6 @@ body.theme-pet-settings .bar-subtitle { color: #c3c8ce; }
     box-shadow 0.18s ease;
 }
 
-.flappy-card    { --accent: #f4b942; --glow: rgba(244, 185, 66, 0.22); }
 .chess-card     { --accent: #dbe3f0; --glow: rgba(219, 227, 240, 0.15); }
 .pet-card       { --accent: #e9b48c; --glow: rgba(233, 180, 140, 0.18); }
 
@@ -471,7 +469,7 @@ body.theme-pet-settings .bar-subtitle { color: #c3c8ce; }
 }
 
 /* On a very narrow phone the tile is ~120px wide inside its padding. The index
-   and the chevron then leave too little for the title ("Flappy Bi…"), so the
+   and the chevron then leave too little for the title ("title…"), so the
    chevron steps aside and the type tightens a notch. At 360px there is still
    room for the full row. */
 @media (max-width: 340px) {
@@ -633,152 +631,6 @@ body.android-fullscreen .page.active {
    start / game-over overlays where there is no gameplay tap to steal. */
 .mobile-stage-container.fullscreen-active .mobile-bottom-actions {
   display: none;
-}
-
-/* ================= FLAPPY BIRD STYLING ================= */
-
-.arcade-cabinet {
-  position: relative;
-  width: 100%;
-  max-width: 360px;
-  height: 520px;
-  background: #000;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7), 0 0 24px rgba(245, 158, 11, 0.25);
-  border: 2px solid rgba(245, 158, 11, 0.7);
-  touch-action: manipulation;
-}
-
-.mobile-stage-container.fullscreen-active .arcade-cabinet {
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-#flappy-canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-  /* The game keeps its shape when the space it is drawn in is of another
-     shape: the space around it stays empty rather than squashing the game. */
-  object-fit: contain;
-}
-
-.flappy-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(10, 12, 19, 0.85);
-  backdrop-filter: blur(4px);
-  display: none;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 1.5rem;
-  text-align: center;
-  z-index: 20;
-}
-
-.flappy-overlay.active {
-  display: flex;
-}
-
-.retro-title {
-  font-family: var(--font-arcade);
-  font-size: 1.4rem;
-  color: #facc15;
-  text-shadow: 2px 2px #b45309, 0 0 12px rgba(245, 158, 11, 0.8);
-  margin-bottom: 1.2rem;
-}
-
-.instructions-pill {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: #cbd5e1;
-  background: rgba(255, 255, 255, 0.1);
-  padding: 0.45rem 1rem;
-  border-radius: var(--radius-full);
-  margin-bottom: 1.5rem;
-}
-
-.arcade-btn {
-  font-family: var(--font-arcade);
-  font-size: 0.85rem;
-  background: #f59e0b;
-  color: #000;
-  padding: 0.85rem 1.6rem;
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  box-shadow: 0 4px #b45309;
-}
-
-.arcade-btn-ghost {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-family: var(--font-arcade);
-  font-size: 0.6rem;
-  letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.82);
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: var(--radius-full);
-  padding: 0.42rem 1.1rem;
-  margin-top: 0.6rem;
-  cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
-}
-
-.arcade-btn-ghost:hover {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #fff;
-}
-.arcade-btn-ghost:active { transform: translateY(1px); }
-
-.arcade-btn:active {
-  transform: translateY(2px);
-  box-shadow: 0 2px #b45309;
-}
-
-.retro-gameover {
-  font-family: var(--font-arcade);
-  font-size: 1.45rem;
-  color: #ef4444;
-  text-shadow: 2px 2px #7f1d1d, 0 0 15px rgba(239, 68, 68, 0.6);
-  margin-bottom: 1.2rem;
-}
-
-.score-board {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  padding: 1rem 1.75rem;
-  width: 100%;
-  max-width: 240px;
-  margin-bottom: 1.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.score-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-family: var(--font-arcade);
-  font-size: 0.8rem;
-  color: #94a3b8;
-}
-
-.score-row .score-num {
-  font-size: 1.15rem;
-  color: #fff;
-  font-weight: bold;
 }
 
 /* ================= CHESS STYLING (CBURNETT PIECES) ================= */
@@ -1936,92 +1788,11 @@ body.android-fullscreen .page.active {
   overflow-wrap: anywhere;
 }
 
-/* ================= DRAWING PAGE (FIRE) ================= */
-
-.mobile-drawing-frame {
-  position: relative;
-  width: 100%;
-  max-width: 400px;
-  aspect-ratio: 4/3;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
-  border: 1px solid var(--border-light);
-  background: #000;
-}
-
-.mobile-stage-container.fullscreen-active .mobile-drawing-frame {
-  width: 100%;
-  max-width: none;
-  min-height: 0;
-  flex: 1;
-  aspect-ratio: auto;
-  border: 0;
-  border-radius: 0;
-}
-
-.art-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.doodle-canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  cursor: crosshair;
-  z-index: 5;
-  touch-action: none;
-}
-
-.mobile-palette-bar {
-  margin-top: 0.75rem;
-  display: flex;
-  justify-content: center;
-}
-
-.color-palette {
-  display: flex;
-  gap: 0.6rem;
-}
-
-.color-swatch {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background-color: var(--c);
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: transform 0.15s ease;
-}
-
-.color-swatch.active {
-  border-color: #fff;
-  transform: scale(1.15);
-  box-shadow: 0 0 10px var(--c);
-}
 @media (prefers-reduced-motion: reduce) {
   .pet-world *, .pet-image-wrap * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
-}
-
-/* =======================================================
-   FLAPPY BIRD
-   ======================================================= */
-
-.flappy-status-line {
-  min-height: 1.1rem;
-  text-align: center;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #ffd166;
-  opacity: 0.9;
 }
 
 /* =======================================================
@@ -5027,147 +4798,6 @@ body.theme-chess .duel-opening-details[open] .duel-opening-summary {
   border-bottom: 1px solid rgba(255,255,255,0.06);
 }
 
-/* ================= FLAPPY BIRD - UX POLISH ================= */
-
-/* Score pill kicks up a beat when a pipe goes by */
-.mobile-stat-pill.score-bump {
-  animation: score-bump 0.32s cubic-bezier(0.2, 1.4, 0.4, 1);
-}
-@keyframes score-bump {
-  0% { transform: scale(1); }
-  35% { transform: scale(1.4); }
-  100% { transform: scale(1); }
-}
-
-/* NEW BEST! ribbon on the game-over sheet */
-.flappy-newbest {
-  display: none;
-  font-family: var(--font-arcade);
-  font-size: 0.8rem;
-  letter-spacing: 0.14em;
-  color: #3a2400;
-  background: linear-gradient(135deg, #fef08a 0%, #fbbf24 50%, #f59e0b 100%);
-  border: 2px solid #fff7ed;
-  border-radius: var(--radius-full);
-  padding: 0.32rem 1.1rem;
-  margin: 0 0 0.9rem 0;
-  box-shadow: 0 0 22px rgba(253, 224, 71, 0.5), inset 0 2px 0 rgba(255, 255, 255, 0.6);
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
-}
-.flappy-newbest.active {
-  display: inline-block;
-  animation: newbest-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1);
-}
-@keyframes newbest-pop {
-  0% { transform: scale(0.5); opacity: 0; }
-  60% { transform: scale(1.25); opacity: 1; }
-  100% { transform: scale(1); }
-}
-
-/* ================= FLAPPY BIRD - CUSTOMIZE ================= */
-
-.flappy-customize-btn {
-  background: linear-gradient(180deg, #ffd166, #f59e0b);
-  border-color: rgba(255, 255, 255, 0.35);
-  color: #3a2400;
-  max-width: none;
-  flex: 1 1 auto;
-}
-.flappy-customize-btn:active { transform: var(--touch-scale); }
-
-.flappy-customize-screen {
-  align-items: center;
-  justify-content: center;
-  background: rgba(5, 7, 14, 0.74);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  padding: 0.75rem;
-  z-index: 30;
-}
-
-.customize-card {
-  width: 100%;
-  max-width: 430px;
-  max-height: 100%;
-  overflow-y: auto;
-  background: #141826;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 20px;
-  padding: 0.75rem 0.75rem 0.7rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-}
-.customize-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.customize-heading { display: flex; flex-direction: column; gap: 0.1rem; }
-.customize-eyebrow {
-  font-size: 0.54rem; font-weight: 800; letter-spacing: 0.12em;
-  text-transform: uppercase; color: #fbbf24;
-}
-.customize-title { font-size: 1rem; font-weight: 800; color: #eef1fb; }
-.customize-close {
-  appearance: none; border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08); width: 32px; height: 32px;
-  border-radius: 9px; color: #eef1fb; cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 0.85rem; line-height: 1;
-}
-.customize-close:active { transform: var(--touch-scale); }
-.customize-note { margin: 0; font-size: 0.66rem; color: rgba(238, 241, 251, 0.55); line-height: 1.4; }
-
-.customize-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-  gap: 0.45rem;
-}
-
-.theme-card {
-  appearance: none; position: relative; display: flex; flex-direction: column;
-  border-radius: 13px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.05); padding: 0; cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-}
-.theme-card:hover { border-color: rgba(255, 255, 255, 0.24); }
-.theme-card:active { transform: scale(0.97); }
-.theme-card:focus-visible { outline: 2px solid #fbbf24; outline-offset: 2px; }
-.theme-card.active {
-  border-color: #35d99a;
-  box-shadow: 0 0 0 2px rgba(53, 217, 154, 0.35), 0 6px 18px rgba(53, 217, 154, 0.18);
-}
-.theme-card.active::after {
-  content: "\2713"; position: absolute; top: 5px; right: 5px;
-  width: 18px; height: 18px; border-radius: 50%;
-  background: #35d99a; color: #052e1f;
-  font-size: 0.66rem; font-weight: 900; line-height: 1;
-  display: flex; align-items: center; justify-content: center;
-}
-
-.theme-card-art {
-  position: relative; height: 62px; overflow: hidden; display: block;
-  background: linear-gradient(180deg, var(--sky1) 0%, var(--sky2) 72%, var(--grass) 100%);
-}
-.theme-card-sun {
-  position: absolute; top: 10px; right: 12px; width: 15px; height: 15px;
-  border-radius: 50%; background: var(--sun); box-shadow: 0 0 12px var(--sun);
-}
-.theme-card-pipe {
-  position: absolute; bottom: 10px; right: 12px; width: 12px; height: 40px;
-  border-radius: 3px 3px 0 0; background: var(--pipe); border: 2px solid rgba(0, 0, 0, 0.22);
-}
-.theme-card-bird {
-  position: absolute; left: 10px; bottom: 10px; width: 22px; height: 22px;
-  border-radius: 50%; background: var(--bird); border: 2px solid rgba(0, 0, 0, 0.3);
-  box-shadow: inset -2px -3px 0 rgba(0, 0, 0, 0.2);
-}
-.theme-card-name {
-  padding: 0.3rem 0.2rem 0.38rem; min-height: 2.1em;
-  display: flex; align-items: center; justify-content: center; text-align: center;
-  font-family: var(--font-main); font-size: 0.62rem; font-weight: 700; line-height: 1.15;
-  color: rgba(238, 241, 251, 0.9);
-}
-.theme-card.active .theme-card-name { color: #d7f5e7; }
-
 /* =======================================================
    CHESS - IMPORT + ANALYSE MY GAMES (coach prototype)
    ======================================================= */
@@ -6723,3 +6353,20 @@ body.theme-chess .lichess-find-btn { padding: 0.42rem 0.7rem; font-size: 0.76rem
 .piece-cell.tone-inaccuracy .piece-art [fill="#fff"] { fill: #ffd166; }
 .piece-cell.tone-mistake .piece-art [fill="#fff"] { fill: #ff9f6e; }
 .piece-cell.tone-blunder .piece-art [fill="#fff"] { fill: #ff7b7b; }
+
+/* Resume control only appears after an interrupted run */
+#coach-resume[hidden] { display: none; }
+#coach-resume:not([hidden]) { flex: 1 1 8em; border-color: rgba(126, 162, 255, 0.5); color: #c6d6ff; }
+
+/* --- Coach progress: clear phase, smooth bar, honest ETA ------------------ */
+.coach-progress-title { display: flex; flex-direction: column; gap: 0.1rem; }
+.coach-phase { font-size: 0.82rem; font-weight: 800; color: var(--text-main, #eef2ff); }
+.coach-status { margin: 0.45rem 0 0.2rem; font-size: 0.7rem; line-height: 1.4; color: var(--text-muted); }
+.coach-progress .coach-bar { transition: width 0.8s ease-out; }
+.coach-progress-meta {
+  display: flex; flex-wrap: wrap; gap: 0.35rem 0.65rem; align-items: baseline;
+  margin-top: 0.35rem; font-size: 0.6rem; color: var(--text-dim);
+}
+.coach-pct { font-weight: 800; color: #9fc4ff; font-variant-numeric: tabular-nums; }
+.coach-eta { color: #b6d8ff; font-variant-numeric: tabular-nums; }
+.coach-detail { margin-left: auto; font-variant-numeric: tabular-nums; }

@@ -69,7 +69,10 @@ class CoachService : Service() {
     @Volatile private var engineStop = false
     @Volatile private var engineFailed = false
     @Volatile private var engineDone = 0
+    @Volatile private var engineError = ""
     @Volatile private var engineTotal = 0
+    @Volatile private var pass1Total = 0
+    @Volatile private var pass2Total = 0
     @Volatile private var engineDepth = 0
     private var engineStartedAt = 0L
     private var engineResults: BufferedWriter? = null
@@ -80,7 +83,9 @@ class CoachService : Service() {
     private val scores = java.util.concurrent.ConcurrentHashMap<String, CoachEngine.Result>()
 
     private class Position(val fen: String, var depth: Int)
-    private class EngineTask(val key: String, val depth: Int = 0)
+    // Contiguous batches keep related plies on one engine for transposition
+    // table reuse, while the shared queue balances work across all cores.
+    private class EngineTask(val keys: List<String>, val depth: Int = 0)
 
     /** Re-asserts the foreground state and the wake lock while a run is active. */
     private val keepAlive = object : Runnable {
@@ -96,7 +101,10 @@ class CoachService : Service() {
             // saved analysis.
             val now = SystemClock.elapsedRealtime()
             if (heartbeatAt == 0L) heartbeatAt = now
-            if (!activityVisible && now - heartbeatAt > STALL_TIMEOUT_MS) {
+            // Only reload a frozen WebView when there is an engine job to
+            // resume. Otherwise a backgrounded app gets needlessly reloaded
+            // after three minutes, causing a multi-second stall on return.
+            if (!activityVisible && engineRunning && now - heartbeatAt > STALL_TIMEOUT_MS) {
                 recover()
             }
 
@@ -115,7 +123,9 @@ class CoachService : Service() {
                 startKeepAliveAudio()
                 handler.removeCallbacks(keepAlive)
                 handler.post(keepAlive)
-                intent.getStringExtra(EXTRA_JOB_FILE)?.let { startEngineJob(File(it)) }
+                // If a Resume arrives while the previous job is winding down,
+                // wait briefly for it to finish rather than dropping the job.
+                intent.getStringExtra(EXTRA_JOB_FILE)?.let { startWhenFree(File(it)) }
                 return START_NOT_STICKY
             }
             ACTION_ENGINE_STOP -> {
@@ -279,6 +289,14 @@ class CoachService : Service() {
     }
 
     private fun engineDir(): File = File(filesDir, "coach").apply { mkdirs() }
+    private fun startWhenFree(job: File, tries: Int = 0) {
+        if (!engineRunning) {
+            startEngineJob(job)
+        } else if (tries < 40) {
+            handler.postDelayed({ startWhenFree(job, tries + 1) }, 250)
+        }
+    }
+
     private fun engineResultsFile(): File = File(engineDir(), "results.jsonl")
     private fun engineStatusFile(): File = File(engineDir(), "status.json")
 
@@ -322,7 +340,9 @@ class CoachService : Service() {
         if (!runCatching { engineResultsFile().writeText("") }.isSuccess) return
         engineResults = runCatching { engineResultsFile().bufferedWriter() }.getOrNull() ?: return
 
-        val positions = HashMap<String, Position>()
+        // Insertion order matters: JS submits each game's positions in move
+        // order, so LinkedHashMap keeps consecutive plies adjacent for TT reuse.
+        val positions = LinkedHashMap<String, Position>()
         scores.clear()
         for (i in 0 until positionArray.length()) {
             val entry = positionArray.optJSONObject(i) ?: continue
@@ -344,6 +364,8 @@ class CoachService : Service() {
         engineDone = 0
         engineDepth = depth1
         engineTotal = positions.count { it.value.depth < depth1 }
+        pass1Total = engineTotal
+        pass2Total = 0
         engineStartedAt = System.currentTimeMillis()
         engineStop = false
         engineFailed = false
@@ -351,20 +373,35 @@ class CoachService : Service() {
         writeEngineStatus(true, "first")
         lastText = "Analyzing your games · first look · 0 / $engineTotal"
 
+        // Simple per-job executor: every chunk gets a fresh fixed pool that is
+        // always shut down in finally, so a thread can never be left hanging
+        // between chunks or after a Resume.
+        val orderedKeys = positions.keys.toList()
         val queue = LinkedBlockingQueue<EngineTask>()
         val remaining = AtomicInteger(0)
+
+        fun enqueue(keys: List<String>, depth: Int) {
+            var i = 0
+            while (i < keys.size) {
+                val end = minOf(keys.size, i + BATCH_SIZE)
+                queue.add(EngineTask(keys.subList(i, end), depth))
+                remaining.incrementAndGet()
+                i = end
+            }
+        }
+
         val executor = Executors.newFixedThreadPool(workers)
         engineExecutor = executor
-
         repeat(workers) {
             executor.execute {
                 val engine = CoachEngine(this)
                 if (!engine.start()) {
                     engineFailed = true
-                    // Drain this worker's share so the orchestrator can finish.
+                    engineError = "Native Stockfish could not start on this device"
+                    // Drain queued batches so the orchestrator cannot hang.
                     while (true) {
                         val task = runCatching { queue.take() }.getOrNull() ?: break
-                        if (task.key.isEmpty()) break
+                        if (task.keys.isEmpty()) break
                         remaining.decrementAndGet()
                     }
                     return@execute
@@ -373,18 +410,33 @@ class CoachService : Service() {
                 try {
                     while (true) {
                         val task = runCatching { queue.take() }.getOrNull() ?: break
-                        if (task.key.isEmpty()) break
-                        val position = positions[task.key]
-                        var result = if (position != null) engine.search(position.fen, task.depth) else null
-                        if (result == null && position != null) {
-                            // One restart on a dead process, then move on.
-                            engine.stop()
-                            if (engine.start()) result = engine.search(position.fen, task.depth)
+                        if (task.keys.isEmpty()) break
+                        try {
+                            for (key in task.keys) {
+                                if (engineStop) break
+                                val position = positions[key] ?: continue
+                                var result = engine.search(position.fen, task.depth)
+                                if (result == null) {
+                                    // A dotprod process can die if scheduled on a
+                                    // core without sdot; retry on plain NEON.
+                                    engine.stop()
+                                    if (engine.start(preferDotProd = false)) {
+                                        result = engine.search(position.fen, task.depth)
+                                    }
+                                }
+                                if (result != null) {
+                                    runCatching { storeEngineResult(key, task.depth, result, position) }
+                                } else {
+                                    engineFailed = true
+                                    engineError = "Stockfish process died during a search"
+                                    engineStop = true
+                                    break
+                                }
+                            }
+                        } finally {
+                            // Always release the batch, even on an exception.
+                            remaining.decrementAndGet()
                         }
-                        if (result != null && position != null) {
-                            storeEngineResult(task.key, task.depth, result, position)
-                        }
-                        remaining.decrementAndGet()
                     }
                 } finally {
                     enginePool.remove(engine)
@@ -395,47 +447,41 @@ class CoachService : Service() {
 
         Thread {
             try {
-                submitPass(queue, remaining, positions, depth1)
+                enqueue(orderedKeys.filter { (positions[it]?.depth ?: 0) < depth1 }, depth1)
                 waitForTasks(remaining)
                 if (!engineStop) {
                     val flagged = flaggedKeys(moveArray, threshold)
                     val secondPass = flagged.filter { (positions[it]?.depth ?: 0) < depth2 }
                     synchronized(engineLock) {
+                        pass2Total = secondPass.size
                         engineTotal += secondPass.size
                         engineDepth = depth2
                     }
                     writeEngineStatus(true, "second")
-                    submitPass(queue, remaining, positions, depth2, secondPass.toSet())
+                    enqueue(secondPass, depth2)
                     waitForTasks(remaining)
                 }
             } finally {
-                repeat(workers) { queue.add(EngineTask("")) }
+                repeat(workers) { queue.add(EngineTask(emptyList())) }
                 executor.shutdown()
-                while (!runCatching { executor.awaitTermination(1, TimeUnit.SECONDS) }.getOrDefault(true)) {
-                    // wait for every engine thread
+                while (!runCatching { executor.awaitTermination(2, TimeUnit.SECONDS) }.getOrDefault(true)) {
+                    // wait for every engine thread to exit
                 }
+                engineExecutor = null
                 finishEngineJob()
             }
         }.start()
     }
 
-    private fun submitPass(
-        queue: LinkedBlockingQueue<EngineTask>,
-        remaining: AtomicInteger,
-        positions: HashMap<String, Position>,
-        depth: Int,
-        only: Set<String>? = null
-    ) {
-        for ((key, position) in positions) {
-            if (position.depth >= depth) continue
-            if (only != null && key !in only) continue
-            queue.add(EngineTask(key, depth))
-            remaining.incrementAndGet()
-        }
-    }
-
     private fun waitForTasks(remaining: AtomicInteger) {
+        val deadline = SystemClock.elapsedRealtime() + 15 * 60 * 1000L
         while (remaining.get() > 0 && !engineStop) {
+            if (SystemClock.elapsedRealtime() > deadline) {
+                engineFailed = true
+                engineError = "Analysis timed out; tap Resume to continue"
+                engineStop = true
+                break
+            }
             runCatching { Thread.sleep(200) }
         }
     }
@@ -450,7 +496,9 @@ class CoachService : Service() {
     // look when it lost at least the threshold in win chance. "Not the top
     // move" alone would send most of the game through the deep pass.
     private fun flaggedKeys(moves: org.json.JSONArray, threshold: Int): Set<String> {
-        val flagged = HashSet<String>()
+        // LinkedHashSet keeps move order so pass-2 batches stay contiguous for
+        // transposition-table reuse.
+        val flagged = LinkedHashSet<String>()
         for (i in 0 until moves.length()) {
             val move = moves.optJSONObject(i) ?: continue
             val beforeKey = move.optString("beforeKey")
@@ -484,13 +532,14 @@ class CoachService : Service() {
                 .toString()
             runCatching {
                 engineResults?.apply {
-                    append(line)
-                    append('\n')
+                    // One append with its newline keeps each result atomic for
+                    // the page's byte-offset reader.
+                    append(line).append('\n')
                     flush()
                 }
             }
             engineDone++
-            if (engineDone % 10 == 0) writeEngineStatus(true)
+            if (engineDone % 5 == 0) writeEngineStatus(true)
             if (engineDone % 4 == 0) {
                 lastText = "Analyzing your games · $engineDone / $engineTotal positions"
             }
@@ -502,9 +551,12 @@ class CoachService : Service() {
             .put("running", running)
             .put("done", engineDone)
             .put("total", engineTotal)
+            .put("pass1Total", pass1Total)
+            .put("pass2Total", pass2Total)
             .put("depth", engineDepth)
             .put("phase", phase)
-            .put("failed", engineFailed && engineDone == 0)
+            .put("failed", engineFailed)
+            .put("error", engineError)
             .put("updatedAt", System.currentTimeMillis())
         runCatching { engineStatusFile().writeText(json.toString()) }
     }
@@ -585,7 +637,9 @@ class CoachService : Service() {
         const val STATUS_FILE = "status.json"
         const val JOB_FILE = "job.json"
 
-        const val MAX_ENGINE_WORKERS = 4
+        // One single-threaded Stockfish per core, up to 8 on big.LITTLE phones.
+        const val MAX_ENGINE_WORKERS = 8
+        private const val BATCH_SIZE = 64
 
         const val PREFS = "coach_prefs"
         const val KEY_RESUME_PENDING = "resume_pending"

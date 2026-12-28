@@ -74,6 +74,8 @@ const coachState = {
   progressTimer: null,
   nativeOffset: 0,
   workers: 2,
+  // True when the engine count is chosen automatically from the import size.
+  workersAuto: true,
   // 'native' when the Android engine ran, 'browser' for the WebAssembly
   // fallback. Shown in the technical details.
   engineMode: '',
@@ -83,6 +85,10 @@ const coachState = {
   depth2: 16,
   nativeRan: false,
   nativeCompleted: false,
+  nativeError: '',
+  classifiedDirty: true,
+  profileDirty: true,
+  allAnalysis: null,
   // The daily task that opened the current review or drill, so finishing it
   // can tick it off.
   activeTask: null,
@@ -127,10 +133,16 @@ function coachEl() {
     depth2: byId('coach-depth2'),
     start: byId('coach-start'),
     update: byId('coach-update'),
+    resume: byId('coach-resume'),
+    autoNote: byId('coach-auto-note'),
     stop: byId('coach-stop'),
     powerStatus: byId('coach-power-status'),
     powerBtn: byId('coach-power-btn'),
     status: byId('coach-status'),
+    phase: byId('coach-phase'),
+    pct: byId('coach-pct'),
+    eta: byId('coach-eta'),
+    detail: byId('coach-detail'),
     bar: byId('coach-bar'),
     summary: byId('coach-summary'),
     profile: byId('coach-profile'),
@@ -184,6 +196,21 @@ function coachSetStatus(text) {
   const el = coachEl();
   if (el.status) el.status.textContent = text;
   coachNotify(text);
+}
+
+// One place updates the whole progress card and the notification, so the
+// phase, bar, percentage, ETA and detail can never disagree.
+function coachSetProgress(phase, text, percent, eta, detail) {
+  const el = coachEl();
+  if (el.phase && phase) el.phase.textContent = phase;
+  if (percent !== undefined && percent !== null) {
+    const p = Math.max(0, Math.min(100, Number(percent) || 0));
+    if (el.bar) el.bar.style.width = p.toFixed(1) + '%';
+    if (el.pct) el.pct.textContent = Math.round(p) + '%';
+  }
+  if (el.eta) el.eta.textContent = eta || '';
+  if (el.detail) el.detail.textContent = detail || '';
+  coachSetStatus(text);
 }
 
 // The progress block only exists while an import runs; it is hidden again a
@@ -253,6 +280,58 @@ function coachNumber(value) {
   return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
+// --- Import size and adaptive engine count ----------------------------------
+//
+// Only these four import sizes are offered. Saved settings from older builds
+// (10, 20, 50) are upgraded to the nearest supported size instead of breaking.
+const COACH_COUNT_OPTIONS = [100, 250, 500, 1000];
+// Must not exceed CoachService.MAX_ENGINE_WORKERS.
+const COACH_MAX_ENGINES = 8;
+
+function coachCountNorm(value) {
+  const n = parseInt(value, 10);
+  if (!n || n <= 0) return 250;
+  let best = COACH_COUNT_OPTIONS[0];
+  for (const option of COACH_COUNT_OPTIONS) {
+    if (Math.abs(option - n) < Math.abs(best - n)) best = option;
+  }
+  return best;
+}
+
+// The engine count scales with the size of the import and uses every core the
+// device has (one single-threaded Stockfish per core), up to the native
+// service's cap. The player accepts heat and battery use in exchange for speed.
+// Depth is never touched.
+function coachAdaptiveWorkers(count) {
+  const cores = navigator.hardwareConcurrency || 4;
+  const cap = Math.max(1, Math.min(COACH_MAX_ENGINES, cores));
+  const wanted = count >= 500 ? 8 : count >= 250 ? 6 : 4;
+  return Math.max(1, Math.min(wanted, cap));
+}
+
+function coachResolveWorkers(count) {
+  const el = coachEl();
+  const mode = el.workers ? el.workers.value : 'auto';
+  coachState.workersAuto = mode === 'auto';
+  if (!coachState.workersAuto) {
+    const manual = parseInt(mode, 10);
+    if (manual >= 1 && manual <= COACH_MAX_ENGINES) return manual;
+  }
+  return coachAdaptiveWorkers(count);
+}
+
+function coachRefreshAutoNote() {
+  const el = coachEl();
+  if (!el.autoNote || !el.count) return;
+  const count = coachCountNorm(el.count.value);
+  const workers = coachResolveWorkers(count);
+  el.autoNote.textContent = coachState.workersAuto
+    ? 'Auto for ' + count + ' games: ' + workers + ' engine' + (workers === 1 ? '' : 's') +
+      ' (depths stay ' + coachState.depth1 + ' / ' + coachState.depth2 + ').'
+    : 'Manual: ' + workers + ' engine' + (workers === 1 ? '' : 's') +
+      ' (depths stay ' + coachState.depth1 + ' / ' + coachState.depth2 + ').';
+}
+
 function coachHash(text) {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
@@ -287,14 +366,23 @@ function coachWait(ms, signal) {
 
 // fetch has no timeout of its own, so a connection that stalls half-way can
 // leave the panel saying "loading" forever. This wraps the caller's signal
-// with a deadline and reports whether the deadline is what fired.
-function coachTimedSignal(outer, ms) {
+// with an inactivity deadline (bumped as data arrives) plus an overall cap,
+// so a 1000-game download is not cut off just for taking a few minutes.
+function coachTimedSignal(outer, idleMs, capMs) {
   const controller = new AbortController();
+  const startedAt = Date.now();
+  const cap = capMs || idleMs * 10;
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, ms);
+  let timer = null;
+  const arm = () => {
+    clearTimeout(timer);
+    const remaining = Math.max(0, cap - (Date.now() - startedAt));
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, Math.min(idleMs, remaining));
+  };
+  arm();
   if (outer) {
     if (outer.aborted) controller.abort();
     else outer.addEventListener('abort', () => controller.abort(), { once: true });
@@ -302,6 +390,7 @@ function coachTimedSignal(outer, ms) {
   return {
     signal: controller.signal,
     timedOut: () => timedOut,
+    bump: () => { if (!timedOut && !controller.signal.aborted) arm(); },
     dispose: () => clearTimeout(timer)
   };
 }
@@ -421,17 +510,30 @@ function coachPositionsOf(pgn, username, source) {
 // removed account would throw away work another saved account still uses -
 // but leaving them all behind is why a re-import used to do a quick check
 // instead of a full one.
+function coachAccountPositions(account) {
+  if (account.parsed && account.parsed.length) {
+    const keys = new Set();
+    for (const game of account.parsed) {
+      for (const move of game.moves || []) {
+        if (move.beforeKey) keys.add(move.beforeKey);
+        if (move.afterKey) keys.add(move.afterKey);
+      }
+      for (const ply of game.plies || []) keys.add(coachPositionKey(ply.fen));
+    }
+    return keys;
+  }
+  return coachPositionsOf(coachAccountPgn(account), account.username, account.source);
+}
+
 async function coachDeleteAccount(account) {
   await coachStoreDelete('accounts', account.key);
 
-  const usedByDeleted = coachPositionsOf(coachAccountPgn(account), account.username, account.source);
+  const usedByDeleted = coachAccountPositions(account);
   if (!usedByDeleted.size) return 0;
 
   const stillNeeded = new Set();
   for (const other of await coachStoreAll('accounts')) {
-    for (const key of coachPositionsOf(coachAccountPgn(other), other.username, other.source)) {
-      stillNeeded.add(key);
-    }
+    for (const key of coachAccountPositions(other)) stillNeeded.add(key);
   }
 
   const all = await coachStoreAll('analysis');
@@ -441,6 +543,10 @@ async function coachDeleteAccount(account) {
   // Drop them from the in-memory cache too, so a re-import in this session
   // cannot reuse them.
   for (const key of doomed) coachState.cache.delete(key);
+  if (coachState.allAnalysis) {
+    const doomedSet = new Set(doomed);
+    coachState.allAnalysis = coachState.allAnalysis.filter(entry => !doomedSet.has(entry.key));
+  }
   return coachDeleteAnalysis(doomed);
 }
 
@@ -473,6 +579,7 @@ function coachAccountPgn(account) {
 function coachNewestTimestamp(account) {
   if (!account) return 0;
   let newest = 0;
+  for (const game of account.parsed || []) newest = Math.max(newest, game.timestamp || 0);
   for (const game of account.games || []) newest = Math.max(newest, game.timestamp || 0);
   if (!newest && account.pgn) {
     for (const chunk of coachSplitPgnGames(account.pgn)) {
@@ -483,10 +590,34 @@ function coachNewestTimestamp(account) {
   return newest;
 }
 
+// Lightweight metadata for saving a PGN chunk: no chess-move replay here, so
+// checkpointing 1000 games as they stream in stays quick and never stalls the
+// page's heartbeat.
+function coachGameMetaOf(chunk, username) {
+  const parsed = coachParsePgn(chunk);
+  if (!parsed.length) return null;
+  const { tags, moves } = parsed[0];
+  if (!moves.length || !coachIsStandard(tags)) return null;
+  const white = (tags.White || '').trim();
+  const black = (tags.Black || '').trim();
+  const wanted = String(username).trim().toLowerCase();
+  const color = white.toLowerCase() === wanted ? 'w'
+    : black.toLowerCase() === wanted ? 'b'
+    : null;
+  if (!color) return null;
+  const link = tags.Link || (String(tags.Site || '').startsWith('http') ? tags.Site : '');
+  const id = tags.GameId || link ||
+    coachHash([white, black, tags.UTCDate || tags.Date || '', moves[0], moves.length].join('|'));
+  return { id, pgn: chunk, timestamp: coachTimestamp(tags) };
+}
+
 // Importing the same account again MERGES into what is already stored: a
 // smaller re-fetch (or one that only returns the newest games) never removes
 // games that were fetched before. Each game is kept as its own PGN chunk,
 // keyed by its game id, so the merge is a simple map.
+//
+// Fully replayed games are also cached in `parsed`, so opening a 500-game
+// account does not have to re-play every PGN through the chess rules engine.
 async function coachSaveAccount() {
   if (!coachState.pgnText || !coachState.username) return;
   const key = coachAccountKey();
@@ -494,26 +625,40 @@ async function coachSaveAccount() {
   try { existing = await coachStoreGet('accounts', key); } catch (error) { /* first save */ }
 
   const byId = new Map();
+  const parsedById = new Map();
   if (existing) {
     // Current records keep one entry per game; an older record kept one blob.
     for (const game of existing.games || []) byId.set(game.id, game);
+    for (const game of existing.parsed || []) parsedById.set(game.id, game);
     if (existing.pgn) {
       for (const chunk of coachSplitPgnGames(existing.pgn)) {
-        const games = coachGamesOf(coachParsePgn(chunk), existing.username, existing.source);
-        if (games.length) {
-          byId.set(games[0].id, { id: games[0].id, pgn: chunk, timestamp: games[0].timestamp });
-        }
+        const meta = coachGameMetaOf(chunk, existing.username);
+        if (meta) byId.set(meta.id, meta);
       }
     }
   }
+  // Games parsed in this session are authoritative and need no replay.
+  for (const game of coachState.games) parsedById.set(game.id, game);
 
   for (const chunk of coachSplitPgnGames(coachState.pgnText)) {
-    const games = coachGamesOf(coachParsePgn(chunk), coachState.username, coachState.source);
-    if (!games.length) continue;
-    byId.set(games[0].id, { id: games[0].id, pgn: chunk, timestamp: games[0].timestamp });
+    const meta = coachGameMetaOf(chunk, coachState.username);
+    if (!meta) continue;
+    byId.set(meta.id, meta);
+    if (!parsedById.has(meta.id)) {
+      const parsed = coachGamesOf(coachParsePgn(chunk), coachState.username, coachState.source)[0];
+      if (parsed) parsedById.set(meta.id, parsed);
+    }
   }
 
   const games = [...byId.values()].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  // games[] already holds each PGN, so don't duplicate it inside parsed[].
+  const parsed = [...parsedById.values()]
+    .map(game => {
+      const copy = { ...game };
+      delete copy.pgn;
+      return copy;
+    })
+    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
   await coachStorePut('accounts', {
     key,
     source: coachState.source,
@@ -521,7 +666,8 @@ async function coachSaveAccount() {
     savedAt: Date.now(),
     gameCount: games.length,
     references: coachState.references,
-    games
+    games,
+    parsed
   });
 }
 
@@ -540,6 +686,7 @@ function coachRequestPersistence() {
 // pass boundaries and the end of a run flush explicitly too.
 function coachMarkDirty(key) {
   coachState.dirtyKeys.add(key);
+  coachState.classifiedDirty = true;
   if (coachState.saveTimer) return;
   coachState.saveTimer = setTimeout(() => {
     coachState.saveTimer = null;
@@ -564,20 +711,33 @@ async function coachFlushAnalysis() {
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);
     });
+    if (coachState.allAnalysis) {
+      const byKey = new Map(coachState.allAnalysis.map(entry => [entry.key, entry]));
+      for (const key of keys) {
+        const entry = coachState.cache.get(key);
+        if (entry) byKey.set(key, { key, ...entry, updatedAt: Date.now() });
+      }
+      coachState.allAnalysis = [...byKey.values()];
+    }
   } catch (error) {
     // Put them back so the next flush tries again.
     for (const key of keys) coachState.dirtyKeys.add(key);
   }
 }
 
-// Pulls the stored evaluations for the positions this account needs.
+// Pulls the stored evaluations for the positions this account needs. The
+// analysis store is read from IndexedDB once per page load and kept in memory,
+// so returning to the app or resuming never blocks on a second full read.
 async function coachLoadAnalysisCache() {
   const needed = new Set(coachState.tasks.keys());
-  let entries;
-  try {
-    entries = await coachStoreAll('analysis');
-  } catch (error) {
-    return 0;
+  let entries = coachState.allAnalysis;
+  if (!entries) {
+    try {
+      entries = await coachStoreAll('analysis');
+      coachState.allAnalysis = entries;
+    } catch (error) {
+      return 0;
+    }
   }
   let loaded = 0;
   for (const entry of entries) {
@@ -719,7 +879,7 @@ function coachGamesOf(parsed, username, source) {
 
 // --- Fetching --------------------------------------------------------------
 
-async function coachFetchLichess(username, max, signal, since) {
+async function coachFetchLichess(username, max, signal, since, onProgress, activity) {
   const url = new URL('https://lichess.org/api/games/user/' + encodeURIComponent(username));
   if (max > 0) url.searchParams.set('max', String(max));
   if (since > 0) url.searchParams.set('since', String(since));
@@ -739,30 +899,69 @@ async function coachFetchLichess(username, max, signal, since) {
   if (!response.ok) throw new Error('Lichess answered with error ' + response.status + '.');
 
   // Read the PGN as a stream: if the connection drops half-way, the games
-  // that already arrived are still a valid import instead of being lost.
+  // that already arrived are still a valid import instead of being lost. A
+  // thousand games can take a while, so completed games are checkpointed to
+  // IndexedDB every 100 as they come in.
   if (response.body && response.body.getReader && typeof TextDecoder !== 'undefined') {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let text = '';
+    let checkpoint = 0;
+    const receive = async (chunk, streaming) => {
+      text += chunk;
+      if (activity) activity.bump();
+      if (!onProgress) {
+        const got = (text.match(/\[Event /g) || []).length;
+        coachSetProgress('Fetching games',
+          'Lichess · ' + coachNumber(got) + (max > 0 ? ' / ' + coachNumber(max) : '') + ' games received',
+          max > 0 ? got / max * 100 : 0, '', 'Lichess');
+        return;
+      }
+      const chunks = coachSplitPgnGames(text);
+      // The last game of a live stream may be cut off mid-move; don't save it
+      // until the next chunk proves it is complete.
+      const count = streaming ? chunks.length - 1 : chunks.length;
+      const got = Math.max(0, count);
+      coachSetProgress('Fetching games',
+        'Lichess · ' + coachNumber(got) + (max > 0 ? ' / ' + coachNumber(max) : '') + ' games received' +
+        (onProgress ? ' · saved along the way' : ''),
+        max > 0 ? got / max * 100 : 0, '', 'Lichess');
+      if (count >= checkpoint + 100) {
+        checkpoint = count;
+        await onProgress(chunks.slice(0, count).join('\n\n'));
+      }
+    };
+    const completeSoFar = (extra) => {
+      const chunks = coachSplitPgnGames(text + extra);
+      return chunks.slice(0, -1).join('\n\n') || text;
+    };
     try {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        text += decoder.decode(value, { stream: true });
-        coachSetStatus('Lichess: ' + (text.match(/\[Event /g) || []).length + ' games received…');
+        await receive(decoder.decode(value, { stream: true }), true);
       }
-      return text + decoder.decode();
+      await receive(decoder.decode(), false);
+      return text;
     } catch (error) {
-      if (error && error.name === 'AbortError') throw error;
-      if (!text.trim()) throw error;
+      const kept = text.trim() ? completeSoFar(decoder.decode()) : '';
+      if (error && error.name === 'AbortError') {
+        if (coachState.stop && kept) {
+          coachState.partialNote = 'Stopped during the download - kept ' +
+            (coachSplitPgnGames(kept).length) + ' games.';
+          return kept;
+        }
+        throw error;
+      }
+      if (!kept) throw error;
       coachState.partialNote = 'Lichess stopped answering - the games received so far were kept.';
-      return text + decoder.decode();
+      return kept;
     }
   }
   return response.text();
 }
 
-async function coachFetchChessCom(username, max, signal, since) {
+async function coachFetchChessCom(username, max, signal, since, onProgress, activity) {
   const name = String(username).trim().toLowerCase();
   const archivesUrl = 'https://api.chess.com/pub/player/' + encodeURIComponent(name) + '/games/archives';
   const archivesResponse = await coachChessComRequest(archivesUrl, signal);
@@ -771,15 +970,20 @@ async function coachFetchChessCom(username, max, signal, since) {
 
   const { archives = [] } = await archivesResponse.json();
   const pgns = [];
+  let checkpoint = 0;
 
   for (const archiveUrl of [...archives].reverse()) {
+    if (activity) activity.bump();
     if (max > 0 && pgns.length >= max) break;
     const [year, month] = archiveUrl.split('/').slice(-2).map(Number);
     // Months are read newest first, so once a whole month is older than the
     // update cutoff, every month after it is too.
     if (since > 0 && Date.UTC(year, month, 1) <= since) break;
     const monthLabel = archiveUrl.split('/').slice(-2).join('/');
-    coachSetStatus('Chess.com: reading ' + monthLabel + '… ' + pgns.length + (max > 0 ? ' of ' + max : '') + ' games');
+    coachSetProgress('Fetching games',
+      'Chess.com · ' + monthLabel + ' · ' + coachNumber(pgns.length) +
+      (max > 0 ? ' / ' + coachNumber(max) : '') + ' games',
+      max > 0 ? pgns.length / max * 100 : 0, '', 'Chess.com');
 
     let games;
     try {
@@ -787,10 +991,12 @@ async function coachFetchChessCom(username, max, signal, since) {
       if (!response.ok) throw new Error('Chess.com answered with error ' + response.status + ' for ' + monthLabel + '.');
       games = (await response.json()).games || [];
     } catch (error) {
-      if (error && error.name === 'AbortError') throw error;
+      if (error && error.name === 'AbortError' && !coachState.stop) throw error;
       if (!pgns.length) throw error;
-      // Keep the months that were read before the connection broke.
-      coachState.partialNote = 'Chess.com stopped answering at ' + monthLabel + ' - kept ' + pgns.length + ' games.';
+      // Keep the months that were read before the connection broke or Stop
+      // was pressed.
+      coachState.partialNote = (error && error.name === 'AbortError' ? 'Stopped' : 'Chess.com stopped answering') +
+        ' at ' + monthLabel + ' - kept ' + pgns.length + ' games.';
       break;
     }
 
@@ -802,6 +1008,10 @@ async function coachFetchChessCom(username, max, signal, since) {
     for (const game of list) {
       if (max > 0 && pgns.length >= max) break;
       pgns.push(game.pgn);
+    }
+    if (onProgress && pgns.length >= checkpoint + 100) {
+      checkpoint = pgns.length;
+      await onProgress(pgns.join('\n\n'));
     }
   }
   return pgns.join('\n\n');
@@ -961,6 +1171,7 @@ function coachGameAccuracy(moves) {
 
 // Re-labels every move and recomputes each game's accuracy from the cache.
 function coachClassify() {
+  coachState.classifiedDirty = false;
   for (const game of coachState.games) {
     for (const move of game.moves) move.label = coachLabel(move);
 
@@ -1037,13 +1248,17 @@ function coachNativeAvailable() {
 }
 
 // Copies new result lines from the service into the evaluation cache. The
-// bridge returns bounded chunks, so this keeps reading until it is drained -
-// a thousand games is tens of thousands of lines.
-function coachMergeNativeResults() {
+// bridge returns bounded chunks, and the offset is a byte offset, so catching
+// up after a reload only reads the bytes added since the last poll. A time
+// budget keeps a big backlog from freezing the page (and its heartbeat).
+function coachMergeNativeResults(drainAll) {
   const bridge = coachBridge();
   if (!bridge || !bridge.coachEngineResults) return 0;
   let total = 0;
-  for (let guard = 0; guard < 500; guard++) {
+  const startedAt = performance.now();
+  const maxCalls = drainAll ? 500 : 24;
+  for (let guard = 0; guard < maxCalls &&
+       (drainAll || performance.now() - startedAt < 120); guard++) {
     let payload = null;
     try {
       payload = JSON.parse(bridge.coachEngineResults(coachState.nativeOffset) || '{}');
@@ -1073,12 +1288,10 @@ function coachMergeNativeResults() {
   return total;
 }
 
-// One native job is one two-pass batch. A thousand games is tens of thousands
-// of positions - too much for a single bridge string - so the work is split
-// into chunks, each with its own two passes. A move's two positions sit next
-// to each other, so only a handful of moves land on a chunk boundary.
-const COACH_NATIVE_CHUNK = 8000;
-
+// One native job for the whole import: no pauses between parts, engines spawn
+// once and share their transposition tables across every game and both passes.
+// The service's per-job executor is always shut down, and a stalled or failed
+// job is restarted from cached positions by coachAnalyze.
 async function coachAnalyzeNative(depth1, depth2) {
   const positions = [];
   for (const task of coachState.tasks.values()) {
@@ -1092,25 +1305,23 @@ async function coachAnalyzeNative(depth1, depth2) {
     positions.push(entry);
   }
 
+  // Unique moves only: repeated positions/moves across games are sent once.
   const moves = [];
+  const seenMoves = new Set();
   for (const game of coachState.games) {
     for (const move of game.moves) {
+      const sig = move.beforeKey + '|' + move.afterKey + '|' + move.uci;
+      if (seenMoves.has(sig)) continue;
+      seenMoves.add(sig);
       moves.push({ beforeKey: move.beforeKey, afterKey: move.afterKey, uci: move.uci });
     }
   }
-
-  for (let start = 0, part = 1; start < positions.length; start += COACH_NATIVE_CHUNK, part++) {
-    const parts = Math.ceil(positions.length / COACH_NATIVE_CHUNK);
-    const chunk = positions.slice(start, start + COACH_NATIVE_CHUNK);
-    const keys = new Set(chunk.map(position => position.key));
-    const chunkMoves = moves.filter(move => keys.has(move.beforeKey) && keys.has(move.afterKey));
-    if (!await coachRunNativeJob(chunk, chunkMoves, depth1, depth2, part, parts)) return false;
-    if (coachState.stop) return true;
-  }
-  return true;
+  seenMoves.clear();
+  const result = await coachRunNativeJob(positions, moves, depth1, depth2, positions.length);
+  return result.ok || coachState.stop;
 }
 
-async function coachRunNativeJob(positions, moves, depth1, depth2, part, parts) {
+async function coachRunNativeJob(positions, moves, depth1, depth2, totalPositions) {
   // Results of an earlier job (from before a reload) come first: the new job
   // overwrites the results file.
   coachMergeNativeResults();
@@ -1130,11 +1341,14 @@ async function coachRunNativeJob(positions, moves, depth1, depth2, part, parts) 
   } catch (error) {
     started = false;
   }
-  if (!started) return false;
+  if (!started) return { ok: false };
 
   coachState.nativeOffset = 0;
   const startedAt = performance.now();
+  let lastFlushAt = startedAt;
   let status = {};
+  let stale = false;
+  const rateSamples = [];
 
   for (;;) {
     await coachWait(1000);
@@ -1144,26 +1358,50 @@ async function coachRunNativeJob(positions, moves, depth1, depth2, part, parts) 
     } catch (error) {
       status = {};
     }
+    if (status.error) coachState.nativeError = status.error;
 
     const elapsed = performance.now() - startedAt;
-    const phase = status.phase === 'second' ? 'Second look' : 'Quick check';
     const done = status.done || 0;
-    const total = status.total || 0;
-    coachSetStatus(
-      (parts > 1 ? 'Part ' + part + ' of ' + parts + ' · ' : '') +
-      phase + ' · ' + coachNumber(done) + ' / ' + coachNumber(total) +
-      ' positions · ' + coachClock(elapsed) + ' elapsed'
-    );
-    const bar = coachEl().bar;
-    if (bar) bar.style.width = (total ? Math.min(100, done / total * 100) : 0).toFixed(1) + '%';
+    const pass1Total = status.pass1Total || positions.length;
+    const pass2Total = status.pass2Total || 0;
+    const second = status.phase === 'second' || (pass2Total > 0 && done >= pass1Total);
+    const passDone = second ? Math.min(pass2Total, Math.max(0, done - pass1Total))
+      : Math.min(pass1Total, done);
+    const passTotal = second ? pass2Total : pass1Total;
+    const overallTotal = pass1Total + pass2Total;
 
-    // A job whose process died leaves "running" behind; the timestamp is what
-    // tells a slow search from a dead one.
-    const stale = status.running && status.updatedAt &&
-      Date.now() - status.updatedAt > 10 * 60 * 1000;
-    if (coachState.stop ||
-        (!status.running && (status.done >= status.total || status.failed)) ||
-        stale) {
+    // Estimate the finish time from the last 20 seconds of actual throughput.
+    const now = Date.now();
+    rateSamples.push({ at: now, done });
+    while (rateSamples.length > 1 && now - rateSamples[0].at > 20000) rateSamples.shift();
+    const firstSample = rateSamples[0];
+    const span = (now - firstSample.at) / 1000;
+    const rate = span >= 3 ? Math.max(0, (done - firstSample.done) / span) : 0;
+    const eta = rate > 0 ? '~' + coachClock((overallTotal - done) / rate * 1000) + ' left' : '';
+
+    // Quick check fills the first 65% of the bar, second look the last 35%.
+    const pass1Frac = pass1Total ? Math.min(1, done / pass1Total) : 1;
+    const pass2Frac = pass2Total ? Math.min(1, Math.max(0, done - pass1Total) / pass2Total) : 0;
+    const percent = (pass2Total > 0 || second)
+      ? 65 + pass2Frac * 35 : pass1Frac * 65;
+
+    coachSetProgress(
+      second ? 'Second look' : 'Quick check',
+      coachNumber(passDone) + ' / ' + coachNumber(passTotal) +
+        (second ? ' flagged positions' : ' unique positions'),
+      percent,
+      eta,
+      (coachState.workers || 1) + ' engines · ' + coachClock(elapsed)
+    );
+    if (elapsed - lastFlushAt > 15000) {
+      lastFlushAt = elapsed;
+      await coachFlushAnalysis();
+    }
+
+    // No status update for 90s means the service or its engines died.
+    stale = !!(status.running && status.updatedAt &&
+      Date.now() - status.updatedAt > 90000);
+    if (coachState.stop || !status.running || status.failed || stale) {
       break;
     }
   }
@@ -1171,8 +1409,9 @@ async function coachRunNativeJob(positions, moves, depth1, depth2, part, parts) 
   if (coachState.stop) {
     try { coachBridge().coachEngineStop(); } catch (error) { /* older build */ }
   }
-  coachMergeNativeResults();
-  return !status.failed;
+  coachMergeNativeResults(true);
+  await coachFlushAnalysis();
+  return { ok: !status.failed && !stale };
 }
 
 async function coachAnalyze(keys, depth, session) {
@@ -1181,12 +1420,21 @@ async function coachAnalyze(keys, depth, session) {
     coachState.engineMode = 'native';
     // One native job runs both passes, so a frozen page cannot stop the run
     // between the first look and the second.
-    const used = await coachAnalyzeNative(coachState.depth1, coachState.depth2);
+    let used = await coachAnalyzeNative(coachState.depth1, coachState.depth2);
+    // If the native job died part-way through, restart from the cached
+    // positions: already-evaluated ones are skipped, so no work is repeated.
+    for (let attempt = 0; attempt < 2 && !used && !coachState.stop; attempt++) {
+      coachSetStatus('Engine paused - restarting where it left off…');
+      await coachWait(1200);
+      used = await coachAnalyzeNative(coachState.depth1, coachState.depth2);
+    }
     if (used) {
       coachState.nativeCompleted = true;
       return;
     }
     if (!coachState.engines.length) {
+      coachSetStatus('Native engine unavailable (' + (coachState.nativeError || 'no details') +
+        ') - falling back to the slower browser engine.');
       // The browser fallback is memory-heavy: four WASM Stockfish instances
       // on a phone can be slower than two. Cap it.
       const fallbackWorkers = Math.min(2, coachState.workers);
@@ -1304,7 +1552,7 @@ function coachRenderSummary() {
   const el = coachEl();
   if (!el.summary) return;
 
-  coachClassify();
+  if (coachState.classifiedDirty) coachClassify();
 
   let moves = 0;
   let judged = 0;
@@ -1426,15 +1674,23 @@ function coachRenderSummary() {
     el.summary.appendChild(note);
   }
 
+  // Render a small page of rows up front. Creating 500 rows and 500 listeners
+  // on a phone stalls the tab for seconds; the rest load on demand.
+  const COACH_GAMES_PAGE = 60;
   const list = document.createElement('div');
   list.className = 'coach-games';
-  for (const game of shown) {
+  const moreBtn = document.createElement('button');
+  moreBtn.type = 'button';
+  moreBtn.className = 'coach-saved-btn';
+  el.summary.append(list, moreBtn);
+
+  let shownByQuery = shown;
+  let rendered = 0;
+  const buildRow = (game) => {
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'coach-game';
     row.dataset.gameId = game.id;
-    row.dataset.search = ((game.white || '') + ' ' + (game.black || '')).toLowerCase();
-    row.addEventListener('click', () => coachReviewGame(game));
 
     const acc = document.createElement('span');
     acc.className = 'coach-game-acc';
@@ -1456,17 +1712,33 @@ function coachRenderSummary() {
     bad.textContent = game.judged ? coachErrorText(game.counts) : 'not checked yet';
 
     row.append(acc, main, bad);
-    list.appendChild(row);
-  }
-  el.summary.appendChild(list);
+    return row;
+  };
+  const renderMore = () => {
+    const frag = document.createDocumentFragment();
+    const end = Math.min(shownByQuery.length, rendered + COACH_GAMES_PAGE);
+    while (rendered < end) frag.appendChild(buildRow(shownByQuery[rendered++]));
+    list.appendChild(frag);
+    moreBtn.hidden = rendered >= shownByQuery.length;
+    moreBtn.textContent = 'Show more (' + (shownByQuery.length - rendered) + ' remaining)';
+  };
+  // One listener for all rows instead of one per game.
+  list.addEventListener('click', (event) => {
+    const row = event.target.closest('.coach-game');
+    if (!row || !list.contains(row)) return;
+    const game = shownByQuery.find(item => item.id === row.dataset.gameId);
+    if (game) coachReviewGame(game);
+  });
+  moreBtn.addEventListener('click', renderMore);
 
-  // Filtering happens in place so typing never rebuilds the list or moves
-  // the caret out of the search field.
   const applyQuery = () => {
     const query = String(coachState.gameQuery || '').trim().toLowerCase();
-    for (const row of list.querySelectorAll('.coach-game')) {
-      row.hidden = !!query && row.dataset.search.indexOf(query) === -1;
-    }
+    shownByQuery = query
+      ? shown.filter(game => ((game.white || '') + ' ' + (game.black || '')).toLowerCase().indexOf(query) !== -1)
+      : shown;
+    list.textContent = '';
+    rendered = 0;
+    renderMore();
   };
   search.addEventListener('input', () => {
     coachState.gameQuery = search.value;
@@ -1492,7 +1764,11 @@ function coachRenderSummary() {
     }
   }
 
-  coachRenderProfile();
+  // The profile belongs to the Coach tab; don't compute it while the player
+  // is looking at Games.
+  const coachTab = document.querySelector('[data-coach-panel="coach"]');
+  if (coachTab && coachTab.classList.contains('active')) coachRenderProfile();
+  else coachState.profileDirty = true;
 }
 
 // "1 blunder · 2 inaccuracies" - the plain-words version of the symbol row.
@@ -2191,12 +2467,15 @@ async function coachOpenPage() {
   coachEndReview();
   const el = coachEl();
   if (el.panel) el.panel.classList.add('active');
-  coachRefreshSaved();
   coachRefreshPowerStatus();
 
-  if (coachState.running || coachState.games.length) return;
+  if (coachState.running || coachState.games.length) {
+    coachRefreshSaved();
+    return;
+  }
   try {
     const accounts = await coachStoreAll('accounts');
+    coachRefreshSaved(accounts);
     if (!accounts.length) return;
     accounts.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
     coachLoadAccount(accounts[0]);
@@ -2748,13 +3027,13 @@ function coachStartDrill(entry, practiceName) {
 
 // --- Saved games -----------------------------------------------------------
 
-async function coachRefreshSaved() {
+async function coachRefreshSaved(cachedAccounts) {
   const el = coachEl();
   if (!el.saved) return;
   let accounts = [];
   let failed = false;
   try {
-    accounts = await coachStoreAll('accounts');
+    accounts = cachedAccounts || await coachStoreAll('accounts');
   } catch (error) {
     failed = true;
   }
@@ -2838,14 +3117,32 @@ async function coachLoadAccount(account) {
 // positions, and every evaluation already known for them. Returns the number
 // of positions restored from storage.
 async function coachRestoreAccount(account) {
-  coachState.pgnText = coachAccountPgn(account);
-  coachState.games = coachGamesOf(coachParsePgn(coachState.pgnText), account.username, account.source)
-    .sort((a, b) => b.timestamp - a.timestamp);
+  if (account.parsed && account.parsed.length) {
+    // Cached parsed games: no PGN parsing or move replay on open.
+    coachState.pgnText = '';
+    const games = account.parsed.slice();
+    const parsedIds = new Set(games.map(game => game.id));
+    const legacy = (account.games || []).filter(entry => !parsedIds.has(entry.id));
+    if (legacy.length) {
+      const chunk = legacy.map(entry => entry.pgn).filter(Boolean).join('\n\n');
+      if (chunk) games.push(...coachGamesOf(coachParsePgn(chunk), account.username, account.source));
+    }
+    coachState.games = games.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  } else {
+    coachState.pgnText = coachAccountPgn(account);
+    coachState.games = coachGamesOf(coachParsePgn(coachState.pgnText), account.username, account.source)
+      .sort((a, b) => b.timestamp - a.timestamp);
+  }
   if (!coachState.games.length) return 0;
   coachState.tasks = coachBuildTasks(coachState.games);
   const cached = await coachLoadAnalysisCache();
   coachClassify();
   coachRenderSummary();
+  // One-time migration of older PGN-only accounts: cache the parsed games in
+  // the background so every later open skips the replay.
+  if (!(account.parsed && account.parsed.length) && coachState.pgnText) {
+    coachSaveAccount().catch(() => { /* storage full: keep using PGN */ });
+  }
   return cached;
 }
 
@@ -2858,12 +3155,14 @@ async function coachRestoreAccount(account) {
 // pick it up without asking.
 
 const COACH_RESUME_KEY = 'coach_resume';
+const COACH_PENDING_KEY = 'coach_pending';
 
-function coachWriteResumeRecord(depth1, depth2, workers) {
+function coachWriteResumeRecord(depth1, depth2, workers, count) {
   try {
     localStorage.setItem(COACH_RESUME_KEY, JSON.stringify({
       source: coachState.source,
       username: coachState.username,
+      count,
       depth1,
       depth2,
       workers,
@@ -2876,35 +3175,96 @@ function coachClearResumeRecord() {
   try { localStorage.removeItem(COACH_RESUME_KEY); } catch (error) { /* private mode */ }
 }
 
+// Written only when a run is interrupted (Stop, a fetch error, a failed
+// engine). Unlike the resume record it survives a normal page load, so the
+// player can continue later without downloading the same games again.
+function coachWritePendingRecord() {
+  if (!coachState.username) return;
+  const el = coachEl();
+  try {
+    localStorage.setItem(COACH_PENDING_KEY, JSON.stringify({
+      source: coachState.source,
+      username: coachState.username,
+      count: coachCountNorm(el.count ? el.count.value : 250),
+      workers: el.workers ? el.workers.value : 'auto',
+      depth1: coachState.depth1,
+      depth2: coachState.depth2,
+      at: Date.now()
+    }));
+  } catch (error) { /* private mode */ }
+}
+
+function coachClearPendingRecord() {
+  try { localStorage.removeItem(COACH_PENDING_KEY); } catch (error) { /* private mode */ }
+}
+
+function coachReadPendingRecord() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COACH_PENDING_KEY) || 'null');
+    if (!saved || !saved.username) return null;
+    if (Date.now() - (saved.at || 0) > 7 * 24 * 60 * 60 * 1000) return null;
+    return saved;
+  } catch (error) { return null; }
+}
+
+function coachRefreshResumeButton() {
+  const el = coachEl();
+  if (!el.resume) return;
+  const pending = coachReadPendingRecord();
+  el.resume.hidden = !pending || coachState.running;
+  if (pending) el.resume.textContent = 'Resume ' + pending.username;
+}
+
+async function coachRunResume() {
+  const pending = coachReadPendingRecord();
+  if (!pending || coachState.running) return;
+  const el = coachEl();
+  coachSetSource(pending.source || 'lichess');
+  if (el.username) el.username.value = pending.username;
+  if (el.count) el.count.value = String(coachCountNorm(pending.count));
+  if (el.workers && pending.workers) el.workers.value = String(pending.workers);
+  if (el.depth1 && pending.depth1) el.depth1.value = String(pending.depth1);
+  if (el.depth2 && pending.depth2) el.depth2.value = String(pending.depth2);
+  await coachRun(false, { resume: true });
+}
+
 async function coachCheckResume() {
   const bridge = coachBridge();
-  if (!bridge || !bridge.coachConsumeResume) return;
-  let pending = false;
-  try { pending = bridge.coachConsumeResume(); } catch (error) { return; }
-  if (!pending) return;
+  let flag = false;
+  if (bridge && bridge.coachConsumeResume) {
+    try { flag = bridge.coachConsumeResume(); } catch (error) { flag = false; }
+  }
+  coachRefreshResumeButton();
+  if (!flag) return;
   // The player already started a run in this page: the flag was for the
   // frozen page before it, not for this one.
   if (coachState.running || coachState.hasRun) return;
 
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(COACH_RESUME_KEY) || 'null'); } catch (error) { saved = null; }
-  if (!saved || !saved.username) return;
+  if (!saved || !saved.username) {
+    // Older builds had no resume record: fall back to the incremental update.
+    coachRun(true);
+    return;
+  }
   if (Date.now() - (saved.at || 0) > 12 * 60 * 60 * 1000) return;
 
   const el = coachEl();
   coachSetSource(saved.source || 'lichess');
   if (el.username) el.username.value = saved.username;
+  if (el.count) el.count.value = String(coachCountNorm(saved.count));
   if (el.depth1 && saved.depth1) el.depth1.value = String(saved.depth1);
   if (el.depth2 && saved.depth2) el.depth2.value = String(saved.depth2);
   if (el.workers && saved.workers) el.workers.value = String(saved.workers);
   coachSetStatus('Picking the analysis back up after a reload…');
-  coachRun(true);
+  coachRun(false, { resume: true });
 }
 
 // --- Running ---------------------------------------------------------------
 
-async function coachRun(update) {
+async function coachRun(update, opts) {
   if (coachState.running) return;
+  const resume = !!(opts && opts.resume);
   coachState.hasRun = true;
   coachEndReview();
   const el = coachEl();
@@ -2914,16 +3274,19 @@ async function coachRun(update) {
     return;
   }
 
-  const count = Math.max(1, Math.min(100, parseInt(el.count.value, 10) || 20));
-  const workers = Math.max(1, Math.min(6, parseInt(el.workers.value, 10) || 4));
+  const count = coachCountNorm(el.count.value);
+  const workersMode = el.workers ? el.workers.value : 'auto';
+  const workers = coachResolveWorkers(count);
   coachState.workers = workers;
   const depth1 = Math.max(6, Math.min(18, parseInt(el.depth1.value, 10) || 12));
   const depth2 = Math.max(depth1, Math.min(20, parseInt(el.depth2.value, 10) || 16));
-  coachSaveSettings(count, workers, depth1, depth2);
+  coachSaveSettings(count, workersMode, depth1, depth2);
+  coachRefreshAutoNote();
   coachState.depth1 = depth1;
   coachState.depth2 = depth2;
   coachState.nativeRan = false;
   coachState.nativeCompleted = false;
+  coachState.nativeError = '';
 
   coachState.running = true;
   coachState.stop = false;
@@ -2948,13 +3311,14 @@ async function coachRun(update) {
   coachState.partialNote = '';
   el.start.disabled = true;
   el.update.disabled = true;
+  if (el.resume) el.resume.hidden = true;
   el.stop.disabled = false;
   el.summary.textContent = '';
-  if (el.bar) el.bar.style.width = '0%';
+  coachSetProgress('Preparing…', 'Getting ready…', 0, '', '');
   coachState.lastNotifyAt = 0;
   coachState.lastNotifyText = '';
-  coachForegroundStart('Fetching games…');
-  coachWriteResumeRecord(depth1, depth2, workers);
+  coachForegroundStart(resume ? 'Resuming your analysis…' : 'Fetching games…');
+  coachWriteResumeRecord(depth1, depth2, workersMode, count);
 
   // The service reloads the page when these stop arriving, which is how a
   // frozen WebView is recovered without the player noticing more than a
@@ -2971,47 +3335,57 @@ async function coachRun(update) {
   let failed = false;
 
   try {
-    let since = 0;
-    if (update) {
-      let existing = null;
-      try { existing = await coachStoreGet('accounts', coachAccountKey()); } catch (error) { /* none saved */ }
-      // A minute of overlap: the APIs filter by game time while the stored
-      // timestamp comes from a PGN tag, so an exact boundary could miss one.
-      since = existing ? coachNewestTimestamp(existing) + 60000 : 0;
-    }
-
-    coachSetStatus(update
-      ? 'Checking ' + sourceName + ' for games since the last update…'
-      : 'Fetching the last ' + count + ' games from ' + sourceName + '…');
-    const timed = coachTimedSignal(coachState.abort.signal, 60000);
-    let text;
-    try {
-      text = coachState.source === 'lichess'
-        ? await coachFetchLichess(username, update ? 0 : count, timed.signal, since)
-        : await coachFetchChessCom(username, update ? 0 : count, timed.signal, since);
-    } catch (error) {
-      if (error && error.name === 'AbortError' && timed.timedOut()) {
-        throw new Error('The site took too long to answer. Check the connection and try again.');
-      }
-      throw error;
-    } finally {
-      timed.dispose();
-    }
-
-    if (coachState.stop) return;
-    coachSetStatus('Reading the games…');
-    const parsed = coachParsePgn(text);
-    const fetched = coachGamesOf(parsed, username, coachState.source);
-    if (!fetched.length) {
+    // A large import checkpoints completed games to IndexedDB as they stream
+    // in, so a dropped connection or a killed app keeps what already arrived.
+    const checkpoint = async (partialPgn) => {
+      if (coachState.stop) return;
+      coachState.pgnText = partialPgn;
+      await coachSaveAccount();
+      await coachRefreshSaved();
+    };
+    let text = '';
+    if (!resume) {
+      let since = 0;
       if (update) {
-        const existing = await coachStoreGet('accounts', coachAccountKey()).catch(() => null);
-        if (!existing) throw new Error('No games found for "' + username + '".');
-        // Nothing new, but a resumed run may still have positions to finish.
-        coachSetStatus('No new games. Finishing the analysis of the saved ones…');
-        coachState.cacheHits = await coachRestoreAccount(existing);
-      } else {
-        throw new Error('No standard games of "' + username + '" were found in the ' + parsed.length + ' fetched.');
+        let existing = null;
+        try { existing = await coachStoreGet('accounts', coachAccountKey()); } catch (error) { /* none saved */ }
+        // A minute of overlap: the APIs filter by game time while the stored
+        // timestamp comes from a PGN tag, so an exact boundary could miss one.
+        since = existing ? coachNewestTimestamp(existing) + 60000 : 0;
       }
+
+      coachSetProgress('Fetching games',
+        update ? 'Checking ' + sourceName + ' for new games…'
+          : 'Fetching the last ' + count + ' games from ' + sourceName + '…',
+        0, '', sourceName);
+      const timed = coachTimedSignal(coachState.abort.signal, 45000, Math.max(180000, count * 600));
+      try {
+        text = coachState.source === 'lichess'
+          ? await coachFetchLichess(username, update ? 0 : count, timed.signal, since, checkpoint, timed)
+          : await coachFetchChessCom(username, update ? 0 : count, timed.signal, since, checkpoint, timed);
+      } catch (error) {
+        if (error && error.name === 'AbortError' && timed.timedOut()) {
+          throw new Error('The site took too long to answer. Check the connection and try again.');
+        }
+        throw error;
+      } finally {
+        timed.dispose();
+      }
+      // Stop pressed mid-download: whatever arrived is saved below, then the
+      // engine starts are skipped.
+      if (coachState.stop && !text) return;
+    }
+
+    if (!resume) coachSetStatus('Reading the games…');
+    const parsed = text ? coachParsePgn(text) : [];
+    const fetched = text ? coachGamesOf(parsed, username, coachState.source) : [];
+    if (resume || (!fetched.length && update)) {
+      const existing = await coachStoreGet('accounts', coachAccountKey()).catch(() => null);
+      if (!existing) throw new Error('No saved games for "' + username + '". Import an account first.');
+      if (!resume) coachSetStatus('No new games. Finishing the analysis of the saved ones…');
+      coachState.cacheHits = await coachRestoreAccount(existing);
+    } else if (!fetched.length) {
+      throw new Error('No standard games of "' + username + '" were found in the ' + parsed.length + ' fetched.');
     } else {
       // Merge the fetched games into what is already stored - never replace -
       // and, for an update, continue from the merged list so the summary still
@@ -3033,12 +3407,19 @@ async function coachRun(update) {
         coachState.cacheHits = await coachLoadAnalysisCache();
       }
     }
+    if (!coachState.games.length) throw new Error('No saved games could be read.');
 
+    if (coachState.stop) return;
     const moveCount = coachState.games.reduce((sum, game) => sum + game.moves.length, 0);
-    coachSetStatus(
+    const checked = coachState.cache.size;
+    coachSetProgress('Starting engines',
+      (resume ? 'Resuming · ' : '') +
       coachState.games.length + ' games · ' + coachNumber(moveCount) + ' of your moves · ' +
-      coachNumber(coachState.tasks.size) + ' unique positions. Starting ' + workers + ' engine' + (workers === 1 ? '' : 's') + '…'
-    );
+      coachNumber(coachState.tasks.size) + ' unique positions' +
+      (resume ? ', ' + coachNumber(checked) + ' already checked' : '') +
+      '. Starting ' + workers + ' engine' + (workers === 1 ? '' : 's') +
+      (coachState.workersAuto ? ' (auto)' : '') + '…',
+      0, '', coachNumber(coachState.tasks.size - checked) + ' to check');
 
     const loadStart = performance.now();
     if (coachNativeAvailable()) {
@@ -3046,8 +3427,9 @@ async function coachRun(update) {
       // only loaded if it turns out to be unavailable.
       coachState.engines = [];
     } else {
+      // Two WASM Stockfish instances is the practical limit on a phone.
       const loaded = await Promise.all(
-        Array.from({ length: workers }, (_, slot) => coachLoadEngine(slot))
+        Array.from({ length: Math.min(2, workers) }, (_, slot) => coachLoadEngine(slot))
       );
       coachState.engines = loaded.filter(Boolean);
       if (!coachState.engines.length) {
@@ -3075,19 +3457,26 @@ async function coachRun(update) {
 
     coachState.totalMs = performance.now() - started;
     coachRenderSummary();
-    coachSetStatus(
-      (coachState.stop ? 'Stopped. The results below cover the work done so far.'
-        : 'Done in ' + coachClock(coachState.totalMs) + '.') +
-      (coachState.partialNote ? ' ' + coachState.partialNote : '')
+    if (!coachState.stop) coachClearPendingRecord();
+    coachSetProgress(
+      coachState.stop ? 'Stopped' : 'Done',
+      (coachState.stop ? 'Results so far are saved. Tap Resume to continue.'
+        : 'Finished ' + coachState.games.length + ' games in ' + coachClock(coachState.totalMs) + '.') +
+      (coachState.partialNote ? ' ' + coachState.partialNote : ''),
+      coachState.stop ? undefined : 100,
+      '',
+      coachState.stop ? coachNumber(coachState.cache.size) + ' positions saved' : 'complete'
     );
-    const bar = coachEl().bar;
-    if (bar) bar.style.width = '100%';
+    if (coachState.stop && coachEl().bar) coachEl().bar.style.width = '100%';
   } catch (error) {
     if (error && error.name === 'AbortError') {
-      coachSetStatus('Stopped.');
+      coachSetProgress('Stopped', 'Results so far are saved. Tap Resume to continue.',
+        undefined, '', coachNumber(coachState.cache.size) + ' positions saved');
     } else {
       failed = true;
-      coachSetStatus(error && error.message ? error.message : 'Something went wrong.');
+      coachSetProgress('Could not finish',
+        (error && error.message ? error.message : 'Something went wrong.') +
+        ' Tap Resume to try again.', undefined, '', 'progress saved');
     }
     if (coachState.games.length) coachRenderSummary();
   } finally {
@@ -3098,6 +3487,8 @@ async function coachRun(update) {
     // Reaching here means the page is still alive, so there is nothing to
     // resume: only a reload (which never runs this) leaves the record behind.
     coachClearResumeRecord();
+    if (coachState.stop || failed) coachWritePendingRecord();
+    else coachClearPendingRecord();
     await coachFlushAnalysis();
     coachForegroundStop();
     for (const engine of coachState.engines) {
@@ -3110,6 +3501,8 @@ async function coachRun(update) {
     controls.start.disabled = false;
     controls.update.disabled = false;
     controls.stop.disabled = true;
+    coachRefreshResumeButton();
+    coachRefreshAutoNote();
     coachState.abort = null;
     // The progress area goes away again once the result has been readable
     // for a moment - but stays up when something failed.
@@ -3121,7 +3514,7 @@ function coachStop() {
   if (!coachState.running) return;
   coachState.stop = true;
   if (coachState.abort) coachState.abort.abort();
-  coachSetStatus('Stopping after the searches in flight…');
+  coachSetProgress('Stopping', 'Saving the results already computed…', undefined, '', '');
 }
 
 // --- Wiring ----------------------------------------------------------------
@@ -3671,21 +4064,27 @@ function coachOnChessPage() {
   return !!page && page.classList.contains('active');
 }
 
-// The import and engine settings survive a restart.
+// The import and engine settings survive a restart. Old settings from the
+// 10/20/50 selector and numeric worker fields are upgraded cleanly.
 function coachLoadSettings() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem('coach_settings') || 'null'); } catch (error) { saved = null; }
   if (!saved) return;
   const el = coachEl();
-  if (saved.count && el.count) el.count.value = String(saved.count);
-  if (saved.workers && el.workers) el.workers.value = String(saved.workers);
+  if (saved.count && el.count) el.count.value = String(coachCountNorm(saved.count));
+  if (saved.workers !== undefined && saved.workers !== null && el.workers) {
+    const mode = String(saved.workers);
+    if (mode === 'auto' || (parseInt(mode, 10) >= 1 && parseInt(mode, 10) <= COACH_MAX_ENGINES)) {
+      el.workers.value = mode;
+    }
+  }
   if (saved.depth1 && el.depth1) el.depth1.value = String(saved.depth1);
   if (saved.depth2 && el.depth2) el.depth2.value = String(saved.depth2);
 }
 
-function coachSaveSettings(count, workers, depth1, depth2) {
+function coachSaveSettings(count, workersMode, depth1, depth2) {
   try {
-    localStorage.setItem('coach_settings', JSON.stringify({ count, workers, depth1, depth2 }));
+    localStorage.setItem('coach_settings', JSON.stringify({ count, workers: workersMode, depth1, depth2 }));
   } catch (error) { /* private mode */ }
 }
 
@@ -4034,11 +4433,13 @@ function coachInit() {
   const el = coachEl();
   if (!el.panel) return;
 
-  const cores = navigator.hardwareConcurrency || 4;
-  el.workers.value = String(Math.max(1, Math.min(4, cores - 1)));
-  el.workers.max = String(Math.max(1, Math.min(6, cores)));
-  // Saved choices win over the defaults above.
+  // Auto is the default; saved choices (including older numeric ones) win.
   coachLoadSettings();
+  coachRefreshAutoNote();
+  coachRefreshResumeButton();
+  for (const field of [el.count, el.workers, el.depth1, el.depth2]) {
+    if (field) field.addEventListener('change', coachRefreshAutoNote);
+  }
 
   el.sourceButtons.forEach(button => {
     button.addEventListener('click', () => {
@@ -4049,6 +4450,7 @@ function coachInit() {
 
   el.start.addEventListener('click', () => coachRun(false));
   el.update.addEventListener('click', () => coachRun(true));
+  if (el.resume) el.resume.addEventListener('click', coachRunResume);
   el.stop.addEventListener('click', coachStop);
   if (el.powerBtn) el.powerBtn.addEventListener('click', coachRequestPower);
   document.addEventListener('visibilitychange', () => {
@@ -4168,6 +4570,10 @@ function coachInit() {
       // The 3D stage only lives while its tab is open.
       if (tab.dataset.coachTab === 'pieces') coachMountPieces();
       else coachUnmountPieces();
+      if (tab.dataset.coachTab === 'coach' && coachState.profileDirty) {
+        coachRenderProfile();
+        coachState.profileDirty = false;
+      }
     });
   });
 

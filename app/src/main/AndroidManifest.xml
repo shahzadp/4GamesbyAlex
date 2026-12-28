@@ -56,6 +56,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Flappy Bird: native Compose game, no WebView. -->
+        <activity
+            android:name=".FlappyActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:theme="@style/Theme.ArtGallery" />
+
         <!-- One browser game at a time, opened at its URL hash. The WebView and
              its JavaScript bridge live in this activity rather than in the
              launcher, so leaving a game disposes of it completely.
@@ -138,7 +145,7 @@
             android:resizeableActivity="false"
             android:theme="@style/Starling.Game"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|fontWeightAdjustment|grammaticalGender">
-            <meta-data android:name="android.app.lib_name" android:value="horizon_android" />
+            <meta-data android:name="android.app.lib_name" android:value="sunrise_android" />
             <meta-data android:name="android.app.func_name" android:value="starling_on_create" />
         </activity>
 

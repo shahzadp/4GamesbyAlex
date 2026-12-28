@@ -44,7 +44,9 @@ import android.webkit.RenderProcessGoneDetail
 import androidx.annotation.RequiresApi
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.RandomAccessFile
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
@@ -105,24 +107,8 @@ class GameWebViewActivity : ComponentActivity() {
         if (granted) launchPetSpeechRecognition() else deliverPetSpeechResult("")
     }
 
-    /** JavaScript bridge — exposes Android fullscreen control to the WebView */
+    /** JavaScript bridge for the two remaining WebView games (Chess and Pet). */
     inner class AndroidBridge {
-        @JavascriptInterface
-        fun enterFullscreen() {
-            runOnUiThread {
-                insetsController.hide(WindowInsetsCompat.Type.systemBars())
-                insetsController.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-        }
-
-        @JavascriptInterface
-        fun exitFullscreen() {
-            runOnUiThread {
-                insetsController.show(WindowInsetsCompat.Type.systemBars())
-            }
-        }
-
         /**
          * Leaves the game and returns to the Compose launcher.
          *
@@ -155,6 +141,12 @@ class GameWebViewActivity : ComponentActivity() {
          * Mirrors the companion name into app-private preferences so the Compose
          * launcher can print it on the pet card when the player comes back.
          */
+        /** One-shot migration of the old WebView Flappy score and theme. */
+        @JavascriptInterface
+        fun mirrorFlappyPrefs(best: Int, theme: String) {
+            com.example.artgallery.flappy.FlappyPrefs.mirrorFromWebView(this@GameWebViewActivity, best, theme)
+        }
+
         @JavascriptInterface
         fun saveCompanionName(name: String) {
             LauncherStore.saveCompanionName(this@GameWebViewActivity, name)
@@ -334,27 +326,43 @@ class GameWebViewActivity : ComponentActivity() {
             return runCatching { file.readText() }.getOrDefault("{}")
         }
 
+        /**
+         * Reads new result lines starting at a byte offset. Seeking makes
+         * polling O(new results) even after tens of thousands of lines, and
+         * the byte offset resets cleanly when a new job truncates the file.
+         * A line without its terminating newline is left for the next poll.
+         */
         @JavascriptInterface
         fun coachEngineResults(offset: Int): String {
             val file = File(File(filesDir, CoachService.DIR), CoachService.RESULTS_FILE)
             if (!file.exists()) return "{\"next\":0,\"items\":[]}"
             val items = JSONArray()
-            var lineNumber = 0
-            // Stream instead of readLines(): a thousand games is tens of
-            // thousands of long lines, and this is polled while a job runs.
+            var next = offset.coerceAtLeast(0)
             runCatching {
-                file.bufferedReader().use { reader ->
-                    var line = reader.readLine()
-                    while (line != null && items.length() < MAX_RESULTS_PER_CALL) {
-                        if (lineNumber >= offset && line.isNotBlank()) {
-                            items.put(JSONObject(line))
+                RandomAccessFile(file, "r").use { raf ->
+                    val length = raf.length()
+                    // A fresh job clears the file; start over if it shrank.
+                    if (next > length) next = 0
+                    raf.seek(next.toLong())
+                    while (raf.filePointer < length && items.length() < MAX_RESULTS_PER_CALL) {
+                        val pos = raf.filePointer
+                        val lineBytes = ByteArrayOutputStream()
+                        var b = raf.read()
+                        while (b != -1 && b != '\n'.code) {
+                            lineBytes.write(b)
+                            b = raf.read()
                         }
-                        lineNumber++
-                        line = reader.readLine()
+                        if (b == -1) {
+                            next = pos.toInt()
+                            break
+                        }
+                        next = raf.filePointer.toInt()
+                        val line = lineBytes.toString("UTF-8")
+                        if (line.isNotBlank()) items.put(JSONObject(line))
                     }
                 }
             }
-            return JSONObject().put("next", lineNumber).put("items", items).toString()
+            return JSONObject().put("next", next).put("items", items).toString()
         }
 
         @JavascriptInterface
@@ -1248,7 +1256,8 @@ class GameWebViewActivity : ComponentActivity() {
 
         // A batch of positions for the native analysis engine. A hundred
         // games are well under a megabyte of JSON; this is the outer bound.
-        const val MAX_ENGINE_JOB_CHARS = 8_000_000
+        // One job carries the whole import (up to ~1000 games, ~10 MB JSON).
+        const val MAX_ENGINE_JOB_CHARS = 24_000_000
 
         // Result lines returned per bridge call while a job runs, so one call
         // can never build a multi-megabyte string.
