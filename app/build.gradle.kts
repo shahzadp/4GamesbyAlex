@@ -57,8 +57,8 @@ android {
         // Coral Lagoon). Each theme ships sky, bird, pipes and ground as a
         // matched set so they never clash. Flappy Bird renders on tap and
         // adds haptics, '+1' floater, NEW BEST ribbon, and static Classic Day.
-        versionCode = 47
-        versionName = "1.42"
+        versionCode = 48
+        versionName = "1.43"
     }
 
     signingConfigs {

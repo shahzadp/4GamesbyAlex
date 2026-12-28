@@ -313,7 +313,11 @@ private fun CustomizeSheet(
         .border(0.5.dp, Color(0x1AFFFFFF), RoundedCornerShape(20.dp))
         .padding(12.dp)
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+      ) {
         Column {
           Text("Cosmetics", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFBBF24))
           Text("Pick your look", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = PanelText)
