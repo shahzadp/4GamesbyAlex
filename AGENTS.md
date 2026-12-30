@@ -54,5 +54,5 @@ See `WORKFLOWS/android-release.md`, `WORKFLOWS/web-github-pages.md` and
 - **Artifact path:** `app\build\outputs\apk\release\app-release.apk`
 - **Test device (Android):** itel S25, KDE Connect ID `3c554be583dc4c8cab3e1acefb2887b6`
 - **Live site (web):** GitHub Pages (see .github\workflows\deploy.yml where present)
-- **Current version / versionCode:** 1.42 / 47
+- **Current version / versionCode:** 1.43 / 48 (app\build.gradle.kts)
 - **Project notes:** Release applies R8; keep @JavascriptInterface bridge via proguard-rules.pro. needs keystore.properties. Flappy is native Compose; Chess/Pet are WebView.
