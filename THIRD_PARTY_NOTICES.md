@@ -64,8 +64,11 @@ the repository.
 
 ## 3. three.js — MIT
 
-- **Files:** `pet3d.js` (bundled three.js runtime for the Virtual Pet 3D
-  renderer; matches `tools/pet3d/package.json`, `three ^0.160.1`, r160-era).
+- **Files:** `app/src/main/assets/pieces3d/pieces3d.js` (bundled three.js
+  runtime for the Chess coach's optional 3D pieces; built from
+  `tools/pieces3d`, with the pinned dependency in
+  `tools/pet3d/package.json`, `three ^0.160.1`, r160-era). The Virtual Pet is
+  now rendered natively with Filament and no longer ships three.js.
 - **Upstream:** [three.js](https://github.com/mrdoob/three.js), copyright
   2010-present the three.js authors.
 - **License:** MIT — full text in [`licenses/MIT.txt`](licenses/MIT.txt).

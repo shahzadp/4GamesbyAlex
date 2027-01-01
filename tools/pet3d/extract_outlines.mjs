@@ -1,6 +1,7 @@
 /**
  * Extracts the inverted-hull outline geometry from the Virtual Pet GLB,
- * mirroring buildOutlines() in tools/pet3d/src/pet3d.js:
+ * mirroring buildOutlines() from the old web Pet renderer
+ * (tools/pet3d/src/pet3d.js in Git tag v1.44):
  *   - every vertex is pushed along its normal by OUTLINE_WIDTH (0.0075)
  *   - the eye decal meshes (gz:eyeWhite*, gz:pupilMesh*, gz:sparkle*) are skipped
  *

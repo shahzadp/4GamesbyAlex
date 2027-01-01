@@ -21,8 +21,9 @@ data class OutlineMesh(
 
 /**
  * Extracts inverted-hull outline geometry from virtual_pet.glb for Filament.
- * Mirrors buildOutlines() in tools/pet3d/src/pet3d.js: push each vertex along
- * its normal by 0.0075 world units, cull front faces (on the material instance),
+ * Mirrors buildOutlines() from the old web Pet renderer
+ * (tools/pet3d/src/pet3d.js in Git tag v1.44): push each vertex along its
+ * normal by 0.0075 world units, cull front faces (on the material instance),
  * and skip the thin eye decals so they do not slide over the pupils.
  */
 object PetGlb {

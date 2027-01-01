@@ -3,10 +3,11 @@ package com.example.artgallery
 /**
  * The four games the launcher offers and how each one is hosted.
  *
- * Flappy Bird is a native Jetpack Compose game ([FlappyActivity]). Chess and
- * Virtual Pet are the bundled web build: they load from `assets/index.html`
- * and are handed to [GameWebViewActivity]. Starling is the forked Rust client:
- * its engine and Java bridge ship inside this APK and run in their own process.
+ * Flappy Bird and Virtual Pet are native Jetpack Compose games (the Pet uses
+ * Filament). Chess is the remaining bundled web build: it loads from
+ * `assets/index.html` and is handed to [GameWebViewActivity]. Starling is the
+ * forked Rust client: its engine and Java bridge ship inside this APK and run
+ * in their own process.
  */
 enum class GameKind {
   /** Runs inside [GameWebViewActivity] from the bundled web build. */
@@ -23,8 +24,8 @@ enum class GameKind {
 }
 
 /**
- * @param id matches the web build's URL hash (`#flappy`, `#chess`, `#pet`) so the
- *   WebView can open straight onto the right page instead of the old launcher.
+ * @param id the stable game id; Chess is also passed as the web build's URL
+ *   hash (`#chess`) so the WebView opens that page directly.
  * @param accent the card's accent colour, taken from the same palette as the
  *   web launcher's `--accent-*` variables.
  */

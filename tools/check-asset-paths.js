@@ -12,22 +12,22 @@ const ASSET_ORIGIN = 'https://' + ASSET_HOST;
 const ASSET_PATH = '/assets/';
 
 // Every asset that index.html and its scripts reference at runtime.
+// The WebView host now runs Chess only; Flappy and Pet are native.
 const requests = [
   'index.html',
   'app.js',
   'styles.css',
-  'lichess.js',
-  'economy.js',
   'chess-core.js',
+  'chess-openings.js',
+  'chess-theory.js',
   'chess-engine.js',
   'chess-quiz.js',
-  'pet3d/pet3d.js',
-  'models/virtual_pet.glb',
+  'chess-coach.js',
+  'chess-pieces.js',
+  'lichess.js',
+  'pieces3d/pieces3d.js',
   'engine/stockfish-19-lite-single.js',
-  'engine/stockfish-19-lite-single.wasm',
-  'images/virtual_pet.svg',
-  'images/chibi_dog_animated.svg',
-  'images/touch-dog.svg'
+  'engine/stockfish-19-lite-single.wasm'
 ];
 
 // The registered handler behaves as: match iff the path starts with ASSET_PATH.
@@ -79,7 +79,7 @@ for (const rel of requests) {
 // 3. Relative references inside index.html resolve correctly because the
 //    document URL ends in "/index.html", so sibling scripts land beside it.
 const docBase = ASSET_ORIGIN + ASSET_PATH + 'index.html';
-for (const rel of ['app.js', 'styles.css', 'lichess.js', 'economy.js', 'chess-core.js', 'chess-engine.js', 'chess-quiz.js', 'pet3d/pet3d.js']) {
+for (const rel of ['app.js', 'styles.css', 'chess-core.js', 'chess-openings.js', 'chess-theory.js', 'chess-engine.js', 'chess-quiz.js', 'chess-coach.js', 'chess-pieces.js']) {
   const abs = new URL(rel, docBase).toString();
   const r = resolve(new URL(abs).pathname);
   if (!r.handled || r.opensAsset !== rel) {

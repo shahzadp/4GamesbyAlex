@@ -22,17 +22,18 @@ import io.github.juanluci.starling.LauncherActivity
  *
  * This used to be a WebView pointed at `assets/index.html`, which meant the home
  * screen was HTML and every game was a page inside it. It is Compose now:
- * Flappy Bird runs natively in [FlappyActivity], Chess and Virtual Pet open in
- * their own [GameWebViewActivity] at their URL hash, and Starling runs in its
- * own process so a native crash cannot take this launcher down.
+ * Flappy Bird runs natively in [FlappyActivity], Chess opens in
+ * [GameWebViewActivity] at `#chess`, Virtual Pet runs natively through
+ * [com.example.artgallery.pet.PetActivity], and Starling runs in its own
+ * process so a native crash cannot take this launcher down.
  *
  * The web bundle's own launcher page is still in the APK. It is not reachable
  * from here on purpose; see [GameWebViewActivity] for how leaving a game comes
  * back to this screen rather than that one.
  *
  * The companion name the player picks in the pet game shows up here on the pet
- * card as soon as they come back: [GameWebViewActivity] mirrors it into plain
- * preferences on every change, and [onResume] re-reads it.
+ * card as soon as they come back: [LauncherStore] mirrors it into a
+ * cross-process file on every change, and [onResume] re-reads it.
  */
 class MainActivity : ComponentActivity() {
 
@@ -53,6 +54,8 @@ class MainActivity : ComponentActivity() {
 
     companionName = LauncherStore.readCompanionName(this)
     AppUpdater.check(this)
+    // Remove stale Starling module/update/cache data left by older installs.
+    AppMaintenance.onLaunch(this)
 
     setContent {
       LauncherTheme {

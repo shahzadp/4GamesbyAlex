@@ -11,7 +11,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /* ------------------------------------------------------------------ *
- * Keyframe data (ported 1:1 from tools/pet3d/src/pet3d.js REACTIONS).
+ * Keyframe data ported 1:1 from the old web Pet REACTIONS table
+ * (tools/pet3d/src/pet3d.js in Git tag v1.44).
  * ------------------------------------------------------------------ */
 
 /** Scalar keyframe: [timePercent, value]. */

@@ -60,11 +60,14 @@ android {
         // Coral Lagoon). Each theme ships sky, bird, pipes and ground as a
         // matched set so they never clash. Flappy Bird renders on tap and
         // adds haptics, '+1' floater, NEW BEST ribbon, and static Classic Day.
+        // 69 / 1.45 = fix cross-process companion-name refresh on the launcher;
+        // 68 = prune stale Starling module/update/cache data after an update
+        // and remove obsolete web-game development artifacts.
         // 67 / 1.44 = fix nature GLB material packing (compact colour descriptors
         // were written raw, making the diorama render with default white).
         // 66 = detailed flowers/shadow/clearing/bushes; 65 = camera-safe rings.
-        versionCode = 67
-        versionName = "1.44"
+        versionCode = 69
+        versionName = "1.45"
     }
 
     signingConfigs {
