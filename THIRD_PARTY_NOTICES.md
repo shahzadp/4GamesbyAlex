@@ -79,7 +79,7 @@ the repository.
 
 - **Not committed to this repository.** The native libraries, Java bridge and
   game-file preparation kits are staged at build time from the hash-verified
-  0.9.0 release by `tools/fetch-starling.ps1` (see `.gitignore`) into
+  0.9.4 release by `tools/fetch-starling.ps1` (see `.gitignore`) into
   `app/src/main/jniLibs/arm64-v8a/` and `app/src/main/assets/`.
 - **Upstream:** Starling, copyright 2026 JuanLuci, Vasysik and the Starling
   contributors, MIT — <https://github.com/starling-client/starling>. Starling

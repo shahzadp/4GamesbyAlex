@@ -25,11 +25,11 @@ param([switch]$Force)
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$version = '0.9.3'
+$version = '0.9.4'
 $abi = 'arm64-v8a'
 $asset = "starling-$version-$abi.apk"
 $base = "https://github.com/starling-client/starling/releases/download/v$version"
-$expected = 'e0c75d72345c82e03b412dd7cb60d5faee79915ddc4b6b6e08260ec544df6cb8'
+$expected = '2bc0841f5cc6bba68a628d1676c8acf5dfcb728673b9b6c662c183cf49d45993'
 
 $downloadDir = if ($env:HORIZON_INSTALLERS) { $env:HORIZON_INSTALLERS } else { 'D:\dev\Installers\horizon' }
 $apkPath = Join-Path $downloadDir $asset
@@ -69,8 +69,8 @@ Write-Output "VERIFIED: $actual"
 # they compile against this app's package and R class.
 
 New-Item -ItemType Directory -Force -Path $jniDir, $fontDir | Out-Null
-# Drop libraries from earlier Starling versions (e.g. libhorizon_* from 0.9.0)
-# so an upgrade does not carry hundreds of MB of stale native payload.
+# Drop libraries from earlier Starling versions (e.g. 0.9.3) so an upgrade
+# does not carry hundreds of MB of stale native payload.
 Get-ChildItem -Path $jniDir -Filter 'lib*.so' | Where-Object {
     $_.Name -notlike 'libstockfish*'
 } | Remove-Item -Force
@@ -91,6 +91,9 @@ try {
         }
         if ($target) {
             [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
+            # APK entries carry fixed old timestamps. Refresh them so Gradle's
+            # incremental asset/native-lib checks see a same-size replacement.
+            (Get-Item -LiteralPath $target).LastWriteTime = Get-Date
             $count++
             Write-Output ("EXTRACTED: {0}" -f $entry.FullName)
         }
