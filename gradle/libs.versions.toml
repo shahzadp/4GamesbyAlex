@@ -12,6 +12,7 @@ androidxTestEspresso = "3.7.0"
 coroutines = "1.10.2"
 junit = "4.13.2"
 kotlin = "2.3.20"
+filament = "1.82.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
@@ -19,6 +20,9 @@ androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx
 # origin. Required because a file:// page has a null origin and the WebView
 # refuses to construct a Worker from it, which is what Stockfish runs in.
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "androidxWebkit" }
+filament-android = { module = "com.google.android.filament:filament-android", version.ref = "filament" }
+filament-gltfio = { module = "com.google.android.filament:gltfio-android", version.ref = "filament" }
+filament-utils = { module = "com.google.android.filament:filament-utils-android", version.ref = "filament" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivity" }
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "androidxComposeBom" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3"}

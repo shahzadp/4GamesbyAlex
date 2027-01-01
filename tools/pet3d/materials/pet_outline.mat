@@ -1,0 +1,31 @@
+material {
+    name : PetOutline,
+    shadingModel : lit,
+    parameters : [
+        {
+            type : float4,
+            name : outlineColor,
+            default : [0.2902, 0.1647, 0.0784, 1.0]
+        }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        // Inverted-hull outline: push every vertex out along its world normal.
+        // The outline renderable culls front faces so only the dark back-face
+        // shell shows, matching three.js buildOutlines() in pet3d.js.
+        material.worldPosition.xyz += normalize(material.worldNormal) * 0.0075;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        // Emissive-only colour keeps the outline exact under all scene lights.
+        material.baseColor.rgb = vec3(0.0);
+        material.roughness = 1.0;
+        material.metallic = 0.0;
+        material.emissive = materialParams.outlineColor;
+    }
+}

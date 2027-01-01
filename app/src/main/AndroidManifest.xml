@@ -49,6 +49,7 @@
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:launchMode="singleTop"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -62,6 +63,18 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="false"
             android:theme="@style/Theme.ArtGallery" />
+
+        <!-- Virtual Pet: native Compose + Filament 3D stage, no WebView.
+             Dedicated process isolates Filament/EGL and is killed on exit so
+             reopening always starts from clean GPU state. -->
+        <activity
+            android:name=".pet.PetActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:process=":pet"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
+            android:theme="@style/Theme.ArtGallery.Pet" />
 
         <!-- One browser game at a time, opened at its URL hash. The WebView and
              its JavaScript bridge live in this activity rather than in the

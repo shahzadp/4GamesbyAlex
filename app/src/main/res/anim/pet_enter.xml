@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Springy entrance for the Pet screen: grows from slightly small with an
+     overshoot bounce and fades in. Window-level so the SurfaceView moves too. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:anim/overshoot_interpolator"
+    android:fillAfter="true">
+    <scale
+        android:duration="380"
+        android:fromXScale="0.82"
+        android:toXScale="1.0"
+        android:fromYScale="0.82"
+        android:toYScale="1.0"
+        android:pivotX="50%"
+        android:pivotY="46%" />
+    <alpha
+        android:duration="220"
+        android:fromAlpha="0.0"
+        android:toAlpha="1.0" />
+</set>

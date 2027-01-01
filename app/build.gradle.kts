@@ -27,7 +27,10 @@ val hasReleaseSigning = keystoreProperties.getProperty("storeFile") != null &&
 
 android {
     namespace = "com.example.artgallery"
-    compileSdk = 36
+    // Filament 1.82's AAR metadata requires API 37 to compile against; the
+    // android-37 platform is installed on this machine. targetSdk stays 36 so
+    // runtime behaviour/opt-ins do not change in this release.
+    compileSdk = 37
     // The NDK is only used to strip the packaged native libraries. Pin the
     // installed r29 side-by-side NDK: the default resolution picked an older
     // install whose llvm-strip is missing on this machine.
@@ -57,8 +60,11 @@ android {
         // Coral Lagoon). Each theme ships sky, bird, pipes and ground as a
         // matched set so they never clash. Flappy Bird renders on tap and
         // adds haptics, '+1' floater, NEW BEST ribbon, and static Classic Day.
-        versionCode = 48
-        versionName = "1.43"
+        // 67 / 1.44 = fix nature GLB material packing (compact colour descriptors
+        // were written raw, making the diorama render with default white).
+        // 66 = detailed flowers/shadow/clearing/bushes; 65 = camera-safe rings.
+        versionCode = 67
+        versionName = "1.44"
     }
 
     signingConfigs {
@@ -146,6 +152,10 @@ dependencies {
     // Serves the web assets over an https origin so the Stockfish Web Worker
     // can be constructed. See the asset loader setup in MainActivity.
     implementation(libs.androidx.webkit)
+  // Native glTF renderer for the Virtual Pet's Blender-authored dog stage.
+  implementation(libs.filament.android)
+  implementation(libs.filament.gltfio)
+  implementation(libs.filament.utils)
 
   // Compose
   implementation(libs.androidx.compose.ui)

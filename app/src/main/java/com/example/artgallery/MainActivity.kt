@@ -73,6 +73,14 @@ class MainActivity : ComponentActivity() {
     companionName = LauncherStore.readCompanionName(this)
   }
 
+  @Deprecated("Deprecated in Java")
+  override fun onBackPressed() {
+    // The cached Pet screen can sit underneath the launcher in this task;
+    // popping the launcher would reveal it. Minimize the whole task instead,
+    // which keeps every game's state and returns to the phone home screen.
+    moveTaskToBack(true)
+  }
+
   private fun openGame(game: GameEntry) {
     when (game.kind) {
       GameKind.Web ->
@@ -83,6 +91,17 @@ class MainActivity : ComponentActivity() {
 
       GameKind.NativeFlappy ->
         startActivity(Intent(this, FlappyActivity::class.java))
+
+      GameKind.NativePet -> {
+        // If the pet screen is still alive (Back keeps it cached), reorder the
+        // existing instance forward instead of creating a second engine.
+        startActivity(
+          Intent(this, com.example.artgallery.pet.PetActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+        @Suppress("DEPRECATION")
+        overridePendingTransition(R.anim.pet_enter, R.anim.pet_launcher_exit)
+      }
 
       GameKind.NativeStarling ->
         // The card is disabled without arm64; this is a belt-and-braces guard.

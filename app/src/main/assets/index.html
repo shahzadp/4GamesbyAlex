@@ -780,130 +780,13 @@
     </section>
 
     <!-- ================= PAGE 3: VIRTUAL PET ================= -->
-    <section id="page-pet" class="page" data-page="pet">
-      <header class="mobile-top-bar">
-        <!-- The two game-switching arrows are gone: this page is a place to
-             stay, not a stop on a carousel. The spacer keeps the name centred
-             against the settings button. -->
-        <span class="top-bar-spacer" aria-hidden="true"></span>
-        <div class="bar-title-box">
-          <!-- The companion's name is shown here, so this is where it gets
-               renamed: one tap into the field. It used to live inside the
-               voice-and-AI settings panel, which is not where a player
-               looks for a name. -->
-          <span class="bar-subtitle">Your companion</span>
-          <label class="bar-rename-row" for="pet-name">
-            <input class="bar-rename-field" id="pet-name" type="text" value="Doggo" autocomplete="off" spellcheck="false" maxlength="24" size="9" placeholder="Name your pet" aria-label="Companion name">
-          </label>
-        </div>
-        <button class="icon-btn-round" id="pet-settings-open" type="button" title="Settings" aria-label="Settings">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3.1"/>
-            <path d="M19.5 14.6a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 8.91a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.41 1z"/>
-          </svg>
-        </button>
-      </header>
-
-      <div class="mobile-stage-container pet-stage-container" id="stage-pet">
-        <div class="pet-world">
-          <div class="pet-status-row">
-            <span class="pet-mood-dot"></span>
-            <span id="pet-mood" data-i18n="moodHappy">Happy and energetic</span>
-            <span class="pet-bond"><span aria-hidden="true">♥</span> <span id="pet-affection">0</span></span>
-          </div>
-          <div class="pet-needs" aria-label="Pet needs">
-            <label class="pet-need"><span data-i18n="feed">Feed</span><progress id="pet-fullness" max="100" value="72"></progress></label>
-            <label class="pet-need"><span data-i18n="energy">Energy</span><progress id="pet-energy" max="100" value="78"></progress></label>
-            <label class="pet-need"><span data-i18n="joy">Joy</span><progress id="pet-joy" max="100" value="68"></progress></label>
-          </div>
-          <div class="pet-bond-progress">
-            <span id="pet-level">Friendship · Level 1</span>
-            <progress id="pet-bond-meter" max="10" value="0"></progress>
-            <span id="pet-bond-next">0/10</span>
-          </div>
-          <div class="pet-image-wrap">
-            <div class="pet-spark pet-spark-one" aria-hidden="true">❦</div>
-            <div class="pet-spark pet-spark-two" aria-hidden="true">❦</div>
-            <span id="pet-toy" class="pet-toy" aria-hidden="true">🎾</span>
-            <!-- The dog is 3D, always. There is no 2D fallback: the artwork
-                 was the party-pooper, not the pet. -->
-            <canvas id="pet-canvas" class="pet-canvas" aria-hidden="true"></canvas>
-            <div id="pet-bubble" class="pet-bubble" role="status" hidden>
-              <span id="pet-bubble-text">WOOF!</span>
-            </div>
-            <button id="pet-avatar" class="pet-avatar" type="button" aria-label="Pet your companion">
-            </button>
-          </div>
-          <div class="pet-care-actions" role="group" aria-label="Pet care actions">
-            <button class="pet-care-action" type="button" data-pet-action="feed"><span aria-hidden="true">🥣</span><span data-i18n="feed">Feed</span></button>
-            <button class="pet-care-action" type="button" data-pet-action="play"><span aria-hidden="true">⚾</span><span data-i18n="play">Play</span></button>
-            <button class="pet-care-action" type="button" data-pet-action="rest"><span aria-hidden="true">🌙</span><span data-i18n="rest">Rest</span></button>
-          </div>
-        </div>
-
-        <section class="pet-conversation" aria-label="Conversation with your pet" id="pet-conversation">
-          <div class="pet-chat-header">
-            <button id="pet-chat-toggle" class="pet-chat-toggle" type="button" aria-label="Toggle large chat" aria-pressed="false">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-            </button>
-          </div>
-          <div id="pet-chat-log" class="pet-chat-log" role="log" aria-live="polite">
-            <p class="pet-message pet-message-bot" data-i18n="greeting">Hi! Pet me or ask me anything.</p>
-          </div>
-          <form id="pet-chat-form" class="pet-chat-form">
-            <button id="pet-voice" class="pet-voice-btn" type="button" title="Ask by voice" aria-label="Ask by voice">🎙</button>
-            <input id="pet-message" type="text" maxlength="500" autocomplete="off" placeholder="Ask your pet something..." data-i18n-ph="askPlaceholder" aria-label="Message your pet">
-            <button id="pet-send" class="pet-send-btn" type="submit" title="Send message" aria-label="Send message">➤</button>
-          </form>
-        </section>
-      </div>
-    </section>
+    
 
     <!-- ================= PET SETTINGS ================= -->
     <!-- A page of its own instead of a collapsed block at the bottom of the
          chat: the gear is the only control in the header, and everything a
          grown-up might need lives behind it. -->
-    <section id="page-pet-settings" class="page" data-page="pet-settings">
-      <header class="mobile-top-bar">
-        <button class="icon-btn-round" id="pet-settings-back" type="button" title="Back to your pet" aria-label="Back to your pet">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
-        <div class="bar-title-box">
-          <span class="bar-subtitle" data-i18n="settingsKicker">Your companion</span>
-          <h1 class="bar-title" data-i18n="settingsHeading">Settings</h1>
-        </div>
-        <span class="top-bar-spacer" aria-hidden="true"></span>
-      </header>
-
-      <div class="pet-settings-page">
-        <section class="pet-settings-block" aria-labelledby="pet-memory-heading">
-          <h2 class="pet-settings-heading" id="pet-memory-heading" data-i18n="memoriesTitle">Things I remember</h2>
-          <p class="pet-settings-note" data-i18n="memoriesHelp">Anything saved here is shared with the pet in every chat. You can also just say "remember this" in a message.</p>
-          <form id="pet-memory-form" class="pet-memory-form">
-            <input id="pet-memory-input" type="text" maxlength="280" autocomplete="off" data-i18n-ph="memoryPlaceholder" aria-label="New memory">
-            <button type="submit" class="pet-memory-add" data-i18n="memoryAdd">Add</button>
-          </form>
-          <ul id="pet-memory-list" class="pet-memory-list"></ul>
-          <p id="pet-memory-empty" class="pet-settings-note pet-memory-empty" data-i18n="memoriesEmpty">Nothing saved yet.</p>
-        </section>
-
-        <section class="pet-settings-block" aria-labelledby="pet-voice-heading">
-          <h2 class="pet-settings-heading" id="pet-voice-heading" data-i18n="settingsTitle">Voice and AI settings</h2>
-          <div class="pet-settings-fields">
-            <label for="pet-api-key" data-i18n="apiKeyLabel">OpenRouter API key</label>
-            <input id="pet-api-key" type="password" autocomplete="off" placeholder="sk-or-v1-...">
-            <button id="pet-connect" class="mobile-btn" type="button"><span data-i18n="saveKey">Save key securely</span></button>
-            <button id="pet-forget-key" class="pet-forget-key" type="button" hidden><span data-i18n="forgetKey">Forget saved key</span></button>
-            <p id="pet-connection-status" class="pet-connection-status" role="status"><span data-i18n="statusAndroid">On Android, saved API keys are encrypted on this device.</span></p>
-            <label for="pet-language" data-i18n="petLanguage">Pet language</label>
-            <select id="pet-language" autocapitalize="off">
-              <option value="en">English</option>
-              <option value="ur">اردو</option>
-            </select>
-          </div>
-        </section>
-      </div>
-    </section>
+    
 
   </div>
 
@@ -918,6 +801,21 @@
         AndroidBridge.mirrorFlappyPrefs(best, theme);
       } catch (e) { /* no WebView storage */ }
     })();
+
+    // One-shot migration of the old WebView Virtual Pet state (care, bond,
+    // memories, companion name, language) into native SharedPreferences, now
+    // that the pet runs as a Compose + Filament screen.
+    (function () {
+      if (typeof AndroidBridge === 'undefined' || !AndroidBridge.mirrorPetPrefs) return;
+      try {
+        var care = localStorage.getItem('pet_care_state') || '';
+        var affection = parseInt(localStorage.getItem('pet_affection') || '0', 10) || 0;
+        var memories = localStorage.getItem('pet_memories_v1') || '[]';
+        var name = localStorage.getItem('pet_companion_name') || '';
+        var lang = localStorage.getItem('pet_language') || 'en';
+        AndroidBridge.mirrorPetPrefs(care, affection, memories, name, lang);
+      } catch (e) { /* no WebView storage */ }
+    })();
   </script>
   <script defer src="chess-core.js"></script>
   <script defer src="chess-openings.js"></script>
@@ -926,12 +824,6 @@
   <script defer src="chess-quiz.js"></script>
   <script defer src="chess-coach.js"></script>
   <script defer src="chess-pieces.js"></script>
-  <!--
-    pet3d/pet3d.js (~550 KB of three.js) is deliberately NOT loaded here.
-    It used to be a blocking script on every launch, so every player paid to
-    parse and compile it even if they only ever opened Chess. app.js
-    injects it the first time the pet page is opened; see loadPet3DScript().
-  -->
   <script defer src="app.js"></script>
 </body>
 </html>

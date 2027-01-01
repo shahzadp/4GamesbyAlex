@@ -91,28 +91,45 @@ class FlappyDecorState(
     }
   }
 
-  /** Builds the Christmas tree's 20 fixed light positions (5+6+5+3+1). */
+  /**
+   * Builds the Christmas tree's 20 fixed light positions (5+6+5+3+1).
+   *
+   * Every garland row is placed ON one of the three triangular foliage tiers:
+   * the row height is a fraction up the tier and its horizontal spread is
+   * derived from that tier's actual triangle half-width at the same height,
+   * then inset, so the outer bulbs never float outside the tree silhouette.
+   * Geometry mirrors Canvas.drawChristmasTree() in FlappyArt.kt.
+   */
   fun christmasBulbs(groundY: Float, height: Float): List<Bulb> {
     if (bulbs.isEmpty()) {
       val scale = height / 520f
       val cx = 360f * 0.84f
       val baseY = groundY + 2f
       val lampColors = listOf(0xFFFDE047L, 0xFFFB7185L, 0xFF60A5FAL, 0xFFA78BFAL, 0xFFFB923CL, 0xFF4ADE80L)
-      val tw = listOf(78f * scale, 58f * scale, 40f * scale)
-      val th = listOf(58f * scale, 48f * scale, 38f * scale)
-      val ty = listOf(baseY - 12f * scale, baseY - 52f * scale, baseY - 88f * scale)
+      // Tier geometry, identical to drawChristmasTree: base y, height, base width.
+      val tw = floatArrayOf(78f * scale, 58f * scale, 40f * scale)
+      val th = floatArrayOf(58f * scale, 48f * scale, 38f * scale)
+      val ty = floatArrayOf(baseY - 12f * scale, baseY - 52f * scale, baseY - 88f * scale)
+
+      // (tier index, fraction up from the tier base, bulb count) per row.
       val rows = listOf(
-        Triple(tw[0] * 0.62f, ty[0] - th[0] * 0.12f, 5),
-        Triple(tw[0] * 0.78f, ty[0] - th[0] * 0.42f, 6),
-        Triple(tw[1] * 0.62f, ty[1] - th[1] * 0.15f, 5),
-        Triple(tw[1] * 0.75f, ty[1] - th[1] * 0.45f, 3),
-        Triple(tw[2] * 0.75f, ty[2] - th[2] * 0.35f, 1)
+        Triple(0, 0.18f, 5),
+        Triple(0, 0.40f, 6),
+        Triple(1, 0.20f, 5),
+        Triple(1, 0.48f, 3),
+        Triple(2, 0.45f, 1),
       )
       var ri = 0
-      for ((rowW, rowY, count) in rows) {
+      for ((tier, up, count) in rows) {
+        val rowY = ty[tier] - up * th[tier]
+        // Triangle half-width at this height (linear taper base -> apex).
+        val foliageHalf = (tw[tier] / 2f) * (1f - up)
+        // Keep bulbs comfortably inside the foliage edge.
+        val span = foliageHalf * 0.80f
         for (i in 0 until count) {
           val t = if (count == 1) 0.5f else (i + 0.5f) / count
-          bulbs.add(Bulb(cx - rowW / 2f + rowW * t, rowY, lampColors[(i + ri * 2) % lampColors.size]))
+          val x = cx + (t * 2f - 1f) * span
+          bulbs.add(Bulb(x, rowY, lampColors[(i + ri * 2) % lampColors.size]))
         }
         ri++
       }

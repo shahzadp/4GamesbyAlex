@@ -15,6 +15,9 @@ enum class GameKind {
   /** Native Jetpack Compose game ([FlappyActivity]); no WebView. */
   NativeFlappy,
 
+  /** Native Compose + Filament virtual pet ([com.example.artgallery.pet.PetActivity]). */
+  NativePet,
+
   /** Starts the forked Starling client in its own process. */
   NativeStarling,
 }
@@ -57,7 +60,7 @@ object GameCatalog {
         title = "Virtual Pet",
         tagline = "Your little friend",
         accent = 0xFF10B981,
-        kind = GameKind.Web,
+        kind = GameKind.NativePet,
       ),
       GameEntry(
         id = "starling",

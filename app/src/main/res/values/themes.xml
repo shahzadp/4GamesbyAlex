@@ -6,4 +6,22 @@
         <item name="android:colorBackground">@color/splash_background</item>
     </style>
 
+    <!-- Pet screen uses a gentle spring/fade window transition instead of the
+         default sideways slide; window-level animations also move the
+         SurfaceView correctly. -->
+    <style name="Theme.ArtGallery.Pet" parent="Theme.ArtGallery">
+        <item name="android:windowAnimationStyle">@style/PetWindowAnimation</item>
+    </style>
+
+    <style name="PetWindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/pet_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/pet_launcher_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/pet_launcher_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/pet_exit</item>
+        <item name="android:taskOpenEnterAnimation">@anim/pet_enter</item>
+        <item name="android:taskOpenExitAnimation">@anim/pet_launcher_exit</item>
+        <item name="android:taskCloseEnterAnimation">@anim/pet_launcher_enter</item>
+        <item name="android:taskCloseExitAnimation">@anim/pet_exit</item>
+    </style>
+
 </resources>

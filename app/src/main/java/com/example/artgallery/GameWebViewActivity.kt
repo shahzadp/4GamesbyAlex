@@ -147,6 +147,25 @@ class GameWebViewActivity : ComponentActivity() {
             com.example.artgallery.flappy.FlappyPrefs.mirrorFromWebView(this@GameWebViewActivity, best, theme)
         }
 
+        /** One-shot migration of the old WebView Virtual Pet localStorage. */
+        @JavascriptInterface
+        fun mirrorPetPrefs(
+            careJson: String,
+            affection: Int,
+            memoriesJson: String,
+            companionName: String,
+            language: String,
+        ) {
+            com.example.artgallery.pet.PetPrefs.mirrorFromWebView(
+                this@GameWebViewActivity,
+                careJson ?: "",
+                affection,
+                memoriesJson ?: "[]",
+                companionName ?: "",
+                language ?: "en",
+            )
+        }
+
         @JavascriptInterface
         fun saveCompanionName(name: String) {
             LauncherStore.saveCompanionName(this@GameWebViewActivity, name)
